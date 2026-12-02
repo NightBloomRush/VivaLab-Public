@@ -1,0 +1,8 @@
+<div class="marks">
+  {% for checkbox, note in form.health_mark_fields %}
+  <div class="mark-row">
+    <label class="mark-check">{{ checkbox }} {{ checkbox.label|capfirst }}</label>
+    <div class="mark-note">{{ note.label_tag }}{{ note }}{{ note.errors }}</div>
+  </div>
+  {% endfor %}
+</div>

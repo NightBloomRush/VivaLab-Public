@@ -1,0 +1,20 @@
+{% load static %}<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% endblock %} – VivaLab</title>
+  <link rel="icon" href="{% static 'vivarium/v-mouse.svg' %}" type="image/svg+xml">
+  <link rel="stylesheet" href="{% static 'vivarium/style.css' %}">
+  {% block extra_head %}{% endblock %}
+</head>
+<body class="login-page">
+{% include "vivarium/_icons.html" %}
+<main class="login-card start-card panel">
+  <div class="brand">{% include "vivarium/_brand_mark.html" %}<span>VivaLab<small>{% if vivalab_version %}{{ vivalab_version }}{% else %}Учёт животных{% endif %}</small></span></div>
+  {% if messages %}<ul class="alerts">{% for m in messages %}<li class="alert {% if m.tags == 'success' %}ok{% else %}warn{% endif %}">{{ m }}</li>{% endfor %}</ul>{% endif %}
+  {% if error %}<ul class="alerts"><li class="alert danger">{{ error }}</li></ul>{% endif %}
+  {% block content %}{% endblock %}
+</main>
+</body>
+</html>

@@ -1,0 +1,3 @@
+<a class="animal-name" href="{{ a.get_absolute_url }}"{% if tour %} data-tour-animal{% endif %}>
+  {% include "vivarium/_animal_avatar.html" with species=a.species gfp=a.gfp hat=a.hat hat_label=a.get_hat_display compact=True only %}<span>{{ a.label }}</span>
+</a>

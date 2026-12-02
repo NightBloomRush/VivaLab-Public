@@ -1,0 +1,146 @@
+{% extends "vivarium/base.html" %}
+{% load static %}
+{% block title %}{{ animal.label }}{% endblock %}
+{% block header_path %}
+  {% if animal.status != 'alive' %}
+    <a href="{% url 'archive' %}">Архив</a>
+  {% elif animal.cage %}
+    <a href="{% url 'cage_list' %}">Все клетки</a> <span aria-hidden="true">/</span>
+    <a href="{{ animal.cage.get_absolute_url }}">Клетка {{ animal.cage }}</a>
+  {% else %}
+    <a href="{% url 'animal_list' %}">Животные</a>
+  {% endif %}
+  <span aria-hidden="true">/</span> <span aria-current="page">{{ animal.label }}</span>
+{% endblock %}
+{% block content %}
+<div class="page-heading animal-heading">
+  {% include "vivarium/_animal_card_avatar.html" %}
+  <div>
+    <div class="eyebrow">{{ animal.strain }}</div>
+    <h1>{{ animal.label }}{% if animal.count > 1 %} ×{{ animal.count }}{% endif %}
+      <span class="badge">{{ animal.get_status_display }}</span> {% include "vivarium/_animal_badges.html" with a=animal %}
+    </h1>
+  </div>
+</div>
+
+{% if can_edit or animal.status == 'alive' and animal.sex != 'U' %}
+<div class="actions animal-actions" role="group" aria-label="Действия с животным">
+  {% if can_edit %}
+    {% if animal.status == 'alive' %}
+      {% if animal.sex == 'F' and animal.pregnant %}<a class="btn" href="{% url 'animal_birth' animal.pk %}">Роды</a>{% endif %}
+      {% if animal.sex == 'U' %}<a class="btn" href="{% url 'animal_split' animal.pk %}">{% if animal.is_with_mother %}Рассадить помёт{% else %}Указать пол{% endif %}</a>{% endif %}
+      <a class="btn secondary" href="{% url 'animal_move' animal.pk %}">Переместить</a>
+    {% elif animal.status == 'archived' %}
+      <a class="btn" href="{% url 'animal_restore' animal.pk %}">Вернуть из архива</a>
+    {% endif %}
+    <a class="btn secondary" href="{% url 'animal_edit' animal.pk %}">Изменить</a>
+    {% if marks_form %}<a class="btn secondary" href="#animal-marks">Отметки</a>{% endif %}
+  {% endif %}
+  {% if animal.status == 'alive' and animal.sex != 'U' %}
+    <a class="btn secondary" href="{% url 'pair_check' %}?animal={{ animal.pk }}">Подобрать пару</a>
+  {% endif %}
+  {% if can_edit %}
+    <details class="animal-more">
+      <summary class="btn secondary">Ещё действия</summary>
+      <div class="animal-more-links">
+        {% if animal.status == 'alive' %}
+          <a href="{% url 'animal_experiment' animal.pk %}">{% if animal.experiment %}Изменить группу{% else %}В эксперимент{% endif %}</a>
+          {% if animal.sex != 'U' and animal.count > 1 %}<a href="{% url 'animal_split' animal.pk %}">Разделить группу</a>{% endif %}
+          <a href="{% url 'animal_remove' animal.pk %}">Выбытие</a>
+        {% endif %}
+        <a class="animal-delete-link" href="{% url 'animal_delete' animal.pk %}">Удалить запись</a>
+      </div>
+    </details>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="cols animal-overview">
+  <div class="panel">
+    <h2>Основные сведения</h2>
+    <dl class="props">
+      <dt>Пол</dt><dd>{% include "vivarium/_sex.html" with a=animal %}</dd>
+      {% if animal.highlight %}<dt>Выделено</dt><dd><span class="hl-note hl-{{ animal.highlight }}">{{ animal.get_highlight_display }}{% if animal.highlight_note %}: {{ animal.highlight_note }}{% endif %}</span></dd>{% endif %}
+      <dt>Клетка</dt><dd>{% if animal.cage %}<a href="{{ animal.cage.get_absolute_url }}">{{ animal.cage }}</a>{% else %}–{% endif %}</dd>
+      <dt>Линия</dt><dd>{{ animal.strain }}{% if animal.gfp_note %} <span class="muted">({{ animal.gfp_note }})</span>{% endif %}</dd>
+      {% if animal.gfp != 'na' %}<dt>GFP</dt><dd>{{ animal.gfp_display|capfirst }}</dd>{% endif %}
+      <dt>Дата рождения</dt><dd>{{ animal.birth_date|date:"d.m.Y"|default:"–" }}{% if animal.birth_date %} <span class="muted">({{ animal.age_display }})</span>{% endif %}</dd>
+      <dt>Животных в записи</dt><dd>{{ animal.count }}</dd>
+      <dt>Эксперимент</dt><dd>{% if animal.experiment %}<a href="{{ animal.experiment.get_absolute_url }}">{{ animal.experiment }}</a>{% if animal.exp_group %}, группа «{{ animal.exp_group }}»{% endif %}{% if animal.experiment_date %} с {{ animal.experiment_date|date:"d.m.Y" }}{% endif %}{% else %}На линии{% endif %}</dd>
+      {% if animal.ear_mark %}<dt>Ушная метка</dt><dd>{{ animal.ear_mark }}</dd>{% endif %}
+      {% if animal.cull_date and animal.experiment %}<dt>Вывести по плану</dt><dd>{{ animal.cull_date|date:"d.m.Y" }}</dd>{% endif %}
+      {% if animal.mating_date %}<dt>Ссажены</dt><dd>{{ animal.mating_date|date:"d.m.Y" }}</dd>{% endif %}
+      {% if animal.origin %}<dt>Происхождение</dt><dd>{{ animal.origin }}</dd>{% endif %}
+      {% if animal.comment %}<dt id="animal-comment">Комментарий</dt><dd>{{ animal.comment|linebreaksbr }}</dd>{% endif %}
+      {% if animal.status == 'archived' %}<dt>Выбытие</dt><dd>{{ animal.death_date|date:"d.m.Y" }} – {{ animal.get_death_cause_display }}{% if animal.death_note %}: {{ animal.death_note }}{% endif %}</dd>{% endif %}
+    </dl>
+  </div>
+
+  <div>
+    {% include "vivarium/_animal_marks.html" %}
+    <div class="panel">
+      <h2 style="margin-top:0">Родственники</h2>
+      <p><b>Братья и сёстры</b>
+        {% for s in siblings %}<a href="{{ s.get_absolute_url }}">{{ s }}</a>{% if s.cage %} <span class="muted small">({{ s.cage }})</span>{% endif %}{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">нет данных</span>{% endfor %}</p>
+      <p><b>Потомство:</b>
+        {% for c in children %}<a href="{{ c.get_absolute_url }}">{{ c }}</a>{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">нет</span>{% endfor %}</p>
+      {% if relatives_archived %}
+      <p><b>Близкие родственники в архиве:</b></p>
+      <ul>{% for r in relatives_archived %}<li><a href="{{ r.a.get_absolute_url }}">{{ r.a }}</a> – {{ r.k.relation }}; {{ r.a.get_death_cause_display }} {{ r.a.death_date|date:"d.m.Y" }}</li>{% endfor %}</ul>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<section class="panel pedigree" id="pedigree" aria-labelledby="pedigree-title">
+  <div class="pedigree-heading">
+    <h2 id="pedigree-title">Родословная</h2>
+    {% if has_older_ancestors %}
+      <button type="button" class="btn secondary" data-pedigree-toggle aria-controls="pedigree-tree" aria-expanded="true" hidden>
+        <span data-pedigree-show>Показать прабабушек и прадедушек</span>
+        <span data-pedigree-hide hidden>Скрыть прабабушек и прадедушек</span>
+      </button>
+      <script src="{% static 'vivarium/pedigree.js' %}" defer></script>
+    {% endif %}
+  </div>
+  {% if inbreeding_alert %}
+    <p class="alert warn"><span class="cat">{{ inbreeding_alert.category }}</span> {{ inbreeding_alert.text }}</p>
+  {% endif %}
+  {% if pedigree.parents %}
+    <div class="pedigree-board">
+      <div class="pedigree-diagram" id="pedigree-tree">
+        <div class="pedigree-generations" aria-hidden="true">
+          <span></span>
+          <span>Родители</span>
+          {% if has_grandparents %}<span>Бабушки и дедушки</span>{% endif %}
+          {% if has_older_ancestors %}<span data-pedigree-older>Прабабушки и прадедушки</span>{% endif %}
+        </div>
+        <ul class="pedigree-chart" role="list">
+          {% include "vivarium/_tree.html" with node=pedigree %}
+        </ul>
+      </div>
+    </div>
+  {% else %}
+    <p class="muted">Родители не указаны.</p>
+  {% endif %}
+  {% if inbreeding_paths %}
+    <details class="pair-pedigree inbreeding-pedigree" id="parents-kinship">
+      <summary>Родство родителей</summary>
+      <p class="muted small">Общие предки родителей, которые вошли в расчёт инбридинга. Линии идут от предков к потомкам.</p>
+      {% include "vivarium/_kinship_diagrams.html" with pedigree_paths=inbreeding_paths only %}
+    </details>
+  {% endif %}
+  {% if animal.pedigree_raw %}<p class="muted small pedigree-source">Сведения о предках из исходной записи: {{ animal.pedigree_raw }}</p>{% endif %}
+</section>
+
+{% include "vivarium/_custom_alerts.html" with kind="animal" owner=animal %}
+{% include "vivarium/_notes.html" with kind="animal" owner=animal %}
+{% include "vivarium/_history.html" %}
+
+{% if record_notes %}
+<div class="panel">
+  <h2 style="margin-top:0">Замечания к записи</h2>
+  <ul>{% for i in record_notes %}<li>{{ i.message }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+{% endblock %}

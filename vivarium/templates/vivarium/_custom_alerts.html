@@ -1,0 +1,22 @@
+{% if can_edit or custom_alerts %}
+<section class="panel custom-alerts-panel" id="custom-alerts" aria-labelledby="custom-alerts-heading">
+  <div class="section-heading">
+    <h2 id="custom-alerts-heading">Свои оповещения</h2>
+    {% if can_edit %}<a class="btn small secondary" href="{% url 'custom_alert_create' kind owner.pk %}">Добавить оповещение</a>{% endif %}
+  </div>
+  {% if custom_alerts %}
+  <ul class="alerts">
+    {% for reminder in custom_alerts %}
+    {% with level=reminder.level color_class=reminder.color_class %}
+    <li class="alert {{ level|default:'info' }}{% if color_class %} {{ color_class }}{% endif %}">
+      <span class="cat">{% if level == 'danger' %}Срочно{% elif level == 'warn' %}Предупреждение{% else %}Запланировано{% endif %}</span>
+      <div>{{ reminder.text|linebreaksbr }}</div>
+      <div class="small">Предупреждение с {{ reminder.warning_on|date:'d.m.Y' }} · Срочно с {{ reminder.urgent_on|date:'d.m.Y' }}</div>
+      {% if can_edit %}<div class="alert-links"><a href="{{ reminder.get_absolute_url }}">Изменить или снять</a></div>{% endif %}
+    </li>
+    {% endwith %}
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+{% endif %}

@@ -1,0 +1,27 @@
+{% extends "vivarium/base.html" %}
+{% block title %}Облако{% endblock %}
+{% block section_name %}Облако{% endblock %}
+{% block content %}
+<div class="page-heading"><div><div class="eyebrow">Яндекс-диск</div><h1>Облако и правка</h1>
+<p class="muted">После подключения Яндекс-диска общая база синхронизируется с копией на каждом компьютере. Одновременно правит один пользователь.</p></div></div>
+
+<details class="panel lock-explanation" id="edit-lock" open>
+  <summary>Что такое блокировка правки?</summary>
+  {% include "disksync/_lock_explanation.html" %}
+</details>
+
+{% if sync %}
+<div data-cloud-details data-url="?cloud=details{% if next %}&amp;next={{ next|urlencode }}{% endif %}">
+  {% if load_cloud_details %}
+  <div class="panel">
+    <p class="muted" role="status" data-cloud-loading hidden>Проверяем облако…</p>
+    <a href="?cloud=full{% if next %}&amp;next={{ next|urlencode }}{% endif %}" data-cloud-retry>Загрузить сведения об облаке</a>
+  </div>
+  {% else %}
+    {% include "disksync/_status_details.html" %}
+  {% endif %}
+</div>
+{% else %}
+{% include "disksync/_status_details.html" %}
+{% endif %}
+{% endblock %}

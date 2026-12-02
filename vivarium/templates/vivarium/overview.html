@@ -1,0 +1,147 @@
+{% extends "vivarium/base.html" %}
+{% load static %}
+{% block title %}Обзор вивария{% endblock %}
+{% block section_name %}Обзор вивария{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'vivarium/overview.css' %}?v=2">{% endblock %}
+{% block content %}
+<div class="page-heading overview-heading">
+  <h1>Обзор вивария</h1>
+  <a class="btn secondary" href="{% url 'registry_download' %}">{% include "vivarium/_icon.html" with name="download" %} Реестр в Excel</a>
+</div>
+
+<section class="overview-sheet" aria-label="Реестр вивария">
+  <nav class="overview-tabs" aria-label="Виды животных" id="overview-species">
+    {% for value, label in species_tabs %}
+    <a href="{% querystring species=value %}"{% if species == value %} aria-current="page"{% endif %}>{{ label }}</a>
+    {% endfor %}
+  </nav>
+
+  <form method="get" class="overview-filters">
+    {% if species %}<input type="hidden" name="species" value="{{ species }}">{% endif %}
+    <input type="hidden" name="sort" value="{{ sort }}">
+    <div>
+      <label for="overview-query">Поиск в таблице</label>
+      <input type="search" id="overview-query" name="q" value="{{ query }}" placeholder="Номер, линия или эксперимент">
+    </div>
+    <div>
+      <label for="overview-status">Записи</label>
+      <select id="overview-status" name="status">
+        <option value="alive"{% if not archived %} selected{% endif %}>В виварии</option>
+        <option value="archived"{% if archived %} selected{% endif %}>Архив</option>
+      </select>
+    </div>
+    <div class="actions">
+      <button class="btn">Показать</button>
+      {% if query %}<a href="{% querystring q=None %}">Сбросить поиск</a>{% endif %}
+    </div>
+  </form>
+
+  <dl class="overview-totals" aria-label="Итоги по таблице">
+    <div><dt>{% if archived %}Выбыло животных{% else %}Животных{% endif %}</dt><dd>{{ total }}</dd></div>
+    {% if not archived %}
+    <div><dt>Занятых клеток</dt><dd>{{ cage_total }}</dd></div>
+    <div><dt>На линии</dt><dd>{{ line_total }}</dd></div>
+    <div><dt>В эксперименте</dt><dd>{{ experiment_total }}</dd></div>
+    {% endif %}
+    <div><dt>Записей</dt><dd>{{ record_total }}</dd></div>
+  </dl>
+
+  {% if sections %}
+  <div class="overview-scroll" tabindex="0" role="region" aria-label="Таблица животных с прокруткой">
+    <table class="overview-table{% if sort == 'cage' or sort == '-cage' %} overview-sorted-by-cage{% endif %}">
+      <caption class="sr-only">{% if archived %}Архивные записи{% else %}Животные в виварии{% endif %}</caption>
+      <colgroup>{% for column in columns %}<col class="overview-col-{{ column.key }}">{% endfor %}</colgroup>
+      <thead><tr>
+        {% for column in columns %}
+        <th scope="col" class="overview-col-{{ column.key }}"{% if column.direction %} aria-sort="{{ column.direction }}"{% endif %}>
+          {% if column.next_sort %}
+          <a href="{% querystring sort=column.next_sort %}">{{ column.label }}{% if column.direction %}<span aria-hidden="true">{% if column.direction == "descending" %}↓{% else %}↑{% endif %}</span>{% endif %}</a>
+          {% else %}{{ column.label }}{% endif %}
+        </th>
+        {% endfor %}
+      </tr></thead>
+      {% for section in sections %}
+      <tbody>
+        <tr class="overview-species"><th scope="rowgroup" colspan="{{ columns|length }}"><span>{{ section.name }} <small>· {{ section.total }} шт.</small></span></th></tr>
+        {% for row in section.rows %}
+        {% with a=row.animal %}
+        <tr{% if row.first_in_cage %} class="overview-cage-start"{% endif %}>
+          <td class="overview-col-cage{% if row.cage_level %} overview-cage-{{ row.cage_level }}{% elif a.pregnant and not archived %} overview-cage-pregnant{% elif a.cage.is_breeding and not archived %} overview-cage-breeding{% endif %}{% if a.cage.highlight and not archived %} hl-{{ a.cage.highlight }} overview-highlight{% endif %}">
+            {% if a.cage %}
+            <a href="{{ a.cage.get_absolute_url }}">{{ a.cage }}</a>
+            {% if not archived %}
+              {% if a.cage.is_breeding %}<small>Размножение</small>{% endif %}
+              {% if row.cage_level == "danger" %}<small>Срочно</small>{% elif row.cage_level == "warn" %}<small>Внимание</small>{% endif %}
+            {% endif %}
+            {% else %}<span class="muted">Без клетки</span>{% endif %}
+          </td>
+          <th scope="row" class="overview-col-label{% if a.highlight %} hl-{{ a.highlight }} overview-highlight{% endif %}">
+            <a href="{{ a.get_absolute_url }}">{{ a.label }}</a>
+            {% if a.ear_mark %}<small>Метка · {{ a.ear_mark }}</small>{% endif %}
+            {% if a.hat %}<small>Шапочка · {{ a.get_hat_display }}</small>{% endif %}
+          </th>
+          <td class="{% if a.experiment_id %}overview-experiment{% elif not archived %}overview-line{% endif %}">
+            {% if a.experiment_id %}
+              <a href="{{ a.experiment.get_absolute_url }}">{{ a.experiment }}</a>
+              {% if a.exp_group %}<small>{{ a.exp_group }}</small>{% endif %}
+              {% if a.experiment_date %}<small>С {{ a.experiment_date|date:"d.m.Y" }}</small>{% endif %}
+              {% if a.cull_date and not archived %}<small>Вывести {{ a.cull_date|date:"d.m.Y" }}</small>{% endif %}
+            {% elif not archived %}На линии{% else %}–{% endif %}
+          </td>
+          <td>{% include "vivarium/_sex.html" with symbol_only=True %}</td>
+          <td class="overview-number">{{ a.count }}</td>
+          <td{% if a.gfp == 'pos' %} class="overview-gfp"{% endif %}>{{ a.strain }}{% if a.gfp != 'na' %}<small>{{ a.gfp_display }}</small>{% endif %}{% if a.gfp_note %}<small>{{ a.gfp_note }}</small>{% endif %}</td>
+          <td>{{ a.birth_date|date:"d.m.Y"|default:"–" }}<small>{{ a.age_display }}</small></td>
+          <td>
+            {% if a.mother_id or a.father_id %}
+              {% include "vivarium/_overview_parents.html" with mother=a.mother father=a.father only %}
+              {% if a.mother.mother_id or a.mother.father_id or a.father.mother_id or a.father.father_id %}
+              <details>
+                <summary>Бабушки и дедушки</summary>
+                {% if a.mother.mother_id or a.mother.father_id %}<small>По матери {% include "vivarium/_overview_parents.html" with mother=a.mother.mother father=a.mother.father only %}</small>{% endif %}
+                {% if a.father.mother_id or a.father.father_id %}<small>По отцу {% include "vivarium/_overview_parents.html" with mother=a.father.mother father=a.father.father only %}</small>{% endif %}
+              </details>
+              {% endif %}
+            {% endif %}
+            {% if a.pedigree_raw %}<div>{{ a.pedigree_raw }}</div>{% endif %}
+            {% if a.origin %}<small>{{ a.origin }}</small>{% endif %}
+            {% if not a.mother_id and not a.father_id and not a.pedigree_raw and not a.origin %}–{% endif %}
+          </td>
+          <td>{{ a.mating_date|date:"d.m.Y"|default:"–" }}</td>
+          <td>
+            {% if archived %}
+              {{ a.death_date|date:"d.m.Y"|default:"–" }}
+              {% if a.death_cause %}<small>{{ a.get_death_cause_display }}</small>{% endif %}
+              {% if a.death_note %}<div>{{ a.death_note }}</div>{% endif %}
+            {% else %}
+              {% if a.pregnant %}<div><span class="badge pink">Беременна</span></div>{% endif %}
+              {% for alert in row.alerts %}
+              <details class="overview-notice overview-notice-{{ alert.level }}{% if alert.color_class %} {{ alert.color_class }}{% endif %}">
+                <summary>{{ alert.display_category }}</summary>
+                <div>{{ alert.text }}</div>
+              </details>
+              {% endfor %}
+              {% if a.highlight %}<div>{{ a.highlight_note|default:"Запись выделена" }}</div>{% endif %}
+              {% if row.first_in_cage %}
+                {% for mark in a.cage.marks %}<div class="overview-notice-{{ mark.level }}">Клетка · {{ mark.title }}{% if mark.note %} · {{ mark.note }}{% endif %}</div>{% endfor %}
+                {% if a.cage.highlight %}<div>{{ a.cage.highlight_note|default:"Клетка выделена" }}</div>{% endif %}
+              {% endif %}
+            {% endif %}
+          </td>
+          <td>
+            {% if a.comment %}<div>{{ a.comment|linebreaksbr }}</div>{% endif %}
+            {% include "vivarium/_overview_notes.html" with notes=a.notes.all title="Заметки о животных" only %}
+            {% if row.first_in_cage %}{% include "vivarium/_overview_notes.html" with notes=a.cage.notes.all title="Заметки о клетке" only %}{% endif %}
+          </td>
+        </tr>
+        {% endwith %}
+        {% endfor %}
+      </tbody>
+      {% endfor %}
+    </table>
+  </div>
+  {% else %}
+  <p class="overview-empty">{% if query %}По этому запросу ничего не найдено.{% elif archived %}Архивных записей пока нет.{% else %}Животных пока нет.{% endif %}</p>
+  {% endif %}
+</section>
+{% endblock %}

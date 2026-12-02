@@ -1,0 +1,15 @@
+<ol class="start-steps">
+  <li>
+    {% if yandex_url %}<a class="btn" href="{{ yandex_url }}" target="_blank" rel="noopener">Открыть Яндекс</a>
+    <span>Войдите в аккаунт, где будет храниться общая база и нажмите «Разрешить».</span>
+    {% else %}<span class="alert warn">Подключение к Яндекс-диску недоступно. Обратитесь к администратору.</span>{% endif %}
+  </li>
+  <li>
+    <span>Скопируйте строку, которую покажет Яндекс, и вставьте её сюда.</span>
+    <form method="post" action="{{ connect_url }}">{% csrf_token %}
+      <label for="cloud-token">Строка от Яндекса {% include "vivarium/_required_star.html" %}</label>
+      <input type="text" id="cloud-token" name="token" autocomplete="off" spellcheck="false" placeholder="Вставьте строку" required>
+      <button class="btn">Подключить</button>
+    </form>
+  </li>
+</ol>

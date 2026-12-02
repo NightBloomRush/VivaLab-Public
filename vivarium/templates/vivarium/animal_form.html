@@ -1,0 +1,30 @@
+{% extends "vivarium/base.html" %}
+{% block title %}{% if animal %}Изменить {{ animal.label }}{% else %}Новое животное{% endif %}{% endblock %}
+{% block section_name %}{% if animal %}Карточка {{ animal.label }}{% else %}Новое животное{% endif %}{% endblock %}
+{% block content %}
+<a class="back-link" href="{% if animal %}{{ animal.get_absolute_url }}{% else %}{% url 'cage_list' %}{% endif %}">{% include "vivarium/_icon.html" with name="arrow" %} {% if animal %}Карточка {{ animal.label }}{% else %}Все клетки{% endif %}</a>
+<div class="page-heading"><div><div class="eyebrow">{% if animal %}{{ animal.strain }}{% else %}Реестр{% endif %}</div>
+<h1>{% if animal %}Изменить: {{ animal }}{% else %}Новое животное или группа{% endif %}</h1>
+{% if animal.status == 'alive' %}<p class="muted">Для пересадки используйте «Переместить» на карточке животного.</p>{% elif not animal %}<p class="muted">В одной записи может быть одно животное или несколько однополых животных из одного помёта.</p>{% endif %}</div></div>
+
+{% if verdicts %}
+<ul class="verdicts">{% for v in verdicts %}<li class="verdict {{ v.level }}">{{ v.text }}</li>{% endfor %}</ul>
+{% endif %}
+
+<div class="panel form-panel">
+  <form method="post" class="animal-form">
+    {% csrf_token %}
+    {% if animal and not stale %}<input type="hidden" name="version" value="{{ version }}">{% endif %}
+    {{ form.non_field_errors }}
+    <div class="form-grid">
+      {% for field in form %}{% if field.name != "confirm" and field.name != "comment" %}
+      <p{% if field.errors %} class="has-error"{% endif %}>{{ field.label_tag }} {{ field }}{% if field.help_text %}<br><span class="helptext">{{ field.help_text }}</span>{% endif %}{{ field.errors }}</p>
+      {% endif %}{% endfor %}
+    </div>
+    <p>{{ form.comment.label_tag }} {{ form.comment }}</p>
+    {% if verdicts and not blocked %}<p><label><input type="checkbox" name="confirm" required> {{ form.confirm.label }} {% include "vivarium/_required_star.html" %}</label></p>{% endif %}
+    {% if stale %}<a class="btn" href="{{ request.path }}">Открыть свежую карточку</a>{% else %}<button class="btn">{% if animal %}Сохранить{% else %}Добавить{% endif %}</button>{% endif %}
+    <a class="btn secondary" href="{% if animal %}{{ animal.get_absolute_url }}{% else %}{% url 'cage_list' %}{% endif %}">Отмена</a>
+  </form>
+</div>
+{% endblock %}

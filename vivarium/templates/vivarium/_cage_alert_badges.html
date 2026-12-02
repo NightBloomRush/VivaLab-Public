@@ -1,0 +1,3 @@
+{% for al in c.alerts %}{% if al.level != 'info' and al.category not in c.mark_titles %}
+<span class="badge {{ al.level }}{% if al.color_class %} {{ al.color_class }}{% endif %}" title="{{ al.text }}">{{ al.display_category }}</span>
+{% endif %}{% endfor %}

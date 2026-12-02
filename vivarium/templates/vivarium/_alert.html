@@ -1,0 +1,17 @@
+<li class="alert {{ al.level }}{% if al.color_class %} {{ al.color_class }}{% endif %}"{% if first_alert %} data-tour-alert{% endif %}>
+  <span class="cat">{{ al.display_category }}</span>
+  <div class="alert-content">
+    <div>{{ al.text|linebreaksbr }}</div>
+    {% if al.custom_alert %}<div class="small">Срочная дата {{ al.custom_alert.urgent_on|date:'d.m.Y' }}</div>{% endif %}
+    <div class="alert-links">
+      {% if al.cage %}<a href="{{ al.cage.get_absolute_url }}">Клетка {{ al.cage.label }}</a>{% endif %}
+      {% if al.animal %}<a href="{{ al.animal.get_absolute_url }}">Запись {{ al.animal.label }}</a>{% endif %}
+      {% if al.experiment %}<a href="{{ al.experiment.get_absolute_url }}">{{ al.experiment.name }}</a>{% endif %}
+      {% if can_edit and al.custom_alert %}<a href="{{ al.custom_alert.get_absolute_url }}">Изменить или снять</a>{% endif %}
+      {% if can_edit and al.animal %}
+        {% if al.category == 'Отсадка' %}<a href="{% url 'animal_split' al.animal.pk %}">Рассадить помёт</a>
+        {% elif al.category == 'Пол не указан' %}<a href="{% url 'animal_split' al.animal.pk %}">Указать пол</a>{% endif %}
+      {% endif %}
+    </div>
+  </div>
+</li>

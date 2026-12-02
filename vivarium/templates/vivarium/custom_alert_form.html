@@ -1,0 +1,34 @@
+{% extends "vivarium/base.html" %}
+{% block title %}{% if editing %}Изменить оповещение{% else %}Добавить оповещение{% endif %}{% endblock %}
+{% block section_name %}Оповещения{% endblock %}
+{% block content %}
+<a class="back-link" href="{{ back_url }}">{% include "vivarium/_icon.html" with name="arrow" %} {{ owner_title }}</a>
+<div class="page-heading"><div>
+  <h1>{% if editing %}Изменить оповещение{% else %}Добавить оповещение{% endif %}</h1>
+  <p class="muted">Оповещение появится в дату предупреждения и станет срочным во вторую дату.</p>
+</div></div>
+<div class="panel form-panel">
+  <form method="post" id="custom-alert-save">
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    {{ form.text.errors }}
+    <p>{{ form.text.label_tag }}{{ form.text }}</p>
+    <div class="form-grid">
+      {% for field in form %}{% if field.name != 'text' %}
+      <div>{{ field.errors }}<p>{{ field.label_tag }}{{ field }}</p></div>
+      {% endif %}{% endfor %}
+    </div>
+  </form>
+  {% if editing %}
+  <form method="post" id="custom-alert-dismiss" onsubmit="return confirm('Снять это оповещение?')">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="dismiss">
+  </form>
+  {% endif %}
+  <div class="actions">
+    <button class="btn" form="custom-alert-save">Сохранить</button>
+    <a class="btn secondary" href="{{ back_url }}">Отмена</a>
+    {% if editing %}<button class="btn secondary" form="custom-alert-dismiss">Снять оповещение</button>{% endif %}
+  </div>
+</div>
+{% endblock %}

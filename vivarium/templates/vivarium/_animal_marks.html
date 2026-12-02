@@ -1,0 +1,32 @@
+{% with marks=animal.marks %}
+{% if marks_form or marks %}
+<section class="panel marks-panel animal-marks" id="animal-marks">
+  <h2>Отметки животного</h2>
+  {% if marks_form %}
+    {% if animal.count > 1 %}<p class="muted small">Отметки относятся ко всем животным этой записи.</p>{% endif %}
+    <form method="post" action="{% url 'animal_marks' animal.pk %}">
+      {% csrf_token %}
+      {{ marks_form.non_field_errors }}
+      {% if marks_form.pregnant %}
+      <input type="hidden" name="pregnancy_initial" value="{{ marks_form.pregnancy_initial }}">
+      <div class="marks">
+        <div class="mark-row"><label class="mark-check">{{ marks_form.pregnant }} {{ marks_form.pregnant.label }}</label></div>
+      </div>
+      {% endif %}
+      {% include "vivarium/_health_mark_fields.html" with form=marks_form %}
+      <div class="marks">
+        <div class="mark-row">
+          <div>{{ marks_form.highlight.label_tag }}{{ marks_form.highlight }}{{ marks_form.highlight.errors }}</div>
+          <div class="mark-note">{{ marks_form.highlight_note.label_tag }}{{ marks_form.highlight_note }}{{ marks_form.highlight_note.errors }}</div>
+        </div>
+      </div>
+      <button class="btn secondary">Сохранить отметки</button>
+    </form>
+  {% else %}
+    <dl class="props">
+      {% for mark in marks %}<dt>{{ mark.title }}</dt><dd>{{ mark.note|default:"Отмечено" }}</dd>{% endfor %}
+    </dl>
+  {% endif %}
+</section>
+{% endif %}
+{% endwith %}

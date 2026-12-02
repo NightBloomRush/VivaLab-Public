@@ -1,0 +1,8 @@
+<div class="pair-profile">
+  {% include "vivarium/_animal_avatar.html" with species=a.species sex=a.sex gfp=a.gfp hat=a.hat hat_label=a.get_hat_display only %}
+  <div>
+    <div class="pair-profile-name"><a href="{{ a.get_absolute_url }}">{{ a.label }}{% if a.count > 1 %} ×{{ a.count }}{% endif %}</a> {% include "vivarium/_animal_badges.html" %}</div>
+    <div class="muted small">{{ a.sex_name }} · {{ a.strain }}{% if a.birth_date %} · {{ a.age_display }}{% endif %}</div>
+    {% if a.cage %}<a class="small" href="{{ a.cage.get_absolute_url }}">Клетка {{ a.cage }}</a>{% endif %}
+  </div>
+</div>

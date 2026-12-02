@@ -1,0 +1,5 @@
+{% if c.cage.is_breeding %}<span class="badge breed">Размножение</span>{% endif %}
+{% if c.experiments %}<span class="badge experiment">Эксперимент</span>{% endif %}
+{% for m in c.marks %}<span class="badge {{ m.level }}"{% if m.note %} title="{{ m.note }}"{% endif %}>{{ m.title }}</span>{% endfor %}
+{% if c.pregnant %}<span class="badge pink">Беременность</span>{% endif %}
+{% if c.cage.highlight %}<span class="badge hl hl-{{ c.cage.highlight }}">Выделена</span>{% endif %}

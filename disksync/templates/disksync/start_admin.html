@@ -1,0 +1,18 @@
+{% extends "disksync/_start_base.html" %}
+{% block title %}Администратор{% endblock %}
+{% block content %}
+<h1>Создайте администратора</h1>
+<p class="muted">Администратор добавляет пользователей и управляет их доступом.</p>
+<form method="post" action="{% url 'first_run_admin' %}">{% csrf_token %}
+  {% if form.non_field_errors %}<ul class="errorlist">{% for e in form.non_field_errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+  {% for field in form %}
+  <p>
+    {{ field.label_tag }}
+    {{ field }}
+    {% if field.errors %}<span class="errorlist">{{ field.errors|join:" " }}</span>{% endif %}
+    {% if field.help_text %}<small class="muted">{{ field.help_text }}</small>{% endif %}
+  </p>
+  {% endfor %}
+  <button class="btn">Создать и войти</button>
+</form>
+{% endblock %}

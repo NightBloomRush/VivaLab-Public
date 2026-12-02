@@ -1,0 +1,86 @@
+{% extends "vivarium/base.html" %}
+{% block title %}Сводка{% endblock %}
+{% block section_name %}Сводка{% endblock %}
+{% block content %}
+<div class="page-heading"><div><div class="eyebrow">Сколько животных и как идёт разведение</div><h1>Сводка по линиям</h1>
+<p class="muted">Кто сейчас в виварии, какие пары ссажены, сколько родилось и выбыло. Считается по записям реестра.</p></div></div>
+
+{% for s in species %}{% if s.now or s.period %}
+<section class="summary-species">
+<h2>{{ s.title }}{% if s.now_total.total %} <span class="muted small">сейчас {{ s.now_total.total }}</span>{% endif %}</h2>
+
+{% if s.now %}
+<h3>Сейчас в виварии</h3>
+<div class="table-wrap">
+<table class="summary-table">
+  <tr><th>Линия</th><th class="num">Всего</th><th class="num">Самки</th><th class="num">Самцы</th><th class="num">Пол не определён</th><th class="num">На линии</th><th class="num">В эксперименте</th></tr>
+  {% for r in s.now %}
+  <tr><td>{{ r.strain }}</td><td class="num"><b>{{ r.total }}</b></td><td class="num">{{ r.female }}</td><td class="num">{{ r.male }}</td><td class="num">{{ r.unsexed|default:"" }}</td><td class="num">{{ r.on_line }}</td><td class="num">{{ r.in_experiment|default:"" }}</td></tr>
+  {% endfor %}
+  {% if s.now|length > 1 %}{% with r=s.now_total %}
+  <tr class="total-row"><td>Итого</td><td class="num">{{ r.total }}</td><td class="num">{{ r.female }}</td><td class="num">{{ r.male }}</td><td class="num">{{ r.unsexed|default:"" }}</td><td class="num">{{ r.on_line }}</td><td class="num">{{ r.in_experiment|default:"" }}</td></tr>
+  {% endwith %}{% endif %}
+</table>
+</div>
+
+<h3>Возраст</h3>
+<div class="table-wrap">
+<table class="summary-table">
+  <tr><th>Линия</th>{% for b in age_bands %}<th class="num">{{ b }}</th>{% endfor %}{% if s.now_total.no_age %}<th class="num">{{ no_age }}</th>{% endif %}</tr>
+  {% for r in s.now %}
+  <tr><td>{{ r.strain }}</td>{% for n in r.ages %}<td class="num">{{ n|default:"" }}</td>{% endfor %}{% if s.now_total.no_age %}<td class="num">{{ r.no_age|default:"" }}</td>{% endif %}</tr>
+  {% endfor %}
+  {% if s.now|length > 1 %}{% with r=s.now_total %}
+  <tr class="total-row"><td>Итого</td>{% for n in r.ages %}<td class="num">{{ n|default:"" }}</td>{% endfor %}{% if r.no_age %}<td class="num">{{ r.no_age }}</td>{% endif %}</tr>
+  {% endwith %}{% endif %}
+</table>
+</div>
+{% endif %}
+
+<h3>Размножение{% if s.pairs %} <span class="muted small">клеток, где самцы с самками: {{ s.pairs|length }}</span>{% endif %}</h3>
+{% if s.pairs %}
+<div class="table-wrap">
+<table class="summary-table">
+  <tr><th>Клетка</th><th>Самки</th><th>Самцы</th><th>Ссажены</th><th>Беременность</th></tr>
+  {% for p in s.pairs %}
+  <tr>
+    <td><a href="{{ p.cage.get_absolute_url }}">{{ p.cage }}</a></td>
+    <td>{% for a in p.females %}<a href="{{ a.get_absolute_url }}">{{ a.label }}</a>{% if a.count > 1 %} ×{{ a.count }}{% endif %} <span class="muted small">{{ a.strain }}</span>{% if not forloop.last %}<br>{% endif %}{% endfor %}</td>
+    <td>{% for a in p.males %}<a href="{{ a.get_absolute_url }}">{{ a.label }}</a>{% if a.count > 1 %} ×{{ a.count }}{% endif %} <span class="muted small">{{ a.strain }}</span>{% if not forloop.last %}<br>{% endif %}{% endfor %}</td>
+    <td>{{ p.mating_date|date:"d.m.Y"|default:"–" }}</td>
+    <td>{% if p.pregnant %}<span class="badge">беременна</span>{% endif %}</td>
+  </tr>
+  {% endfor %}
+</table>
+</div>
+{% else %}
+<p class="muted">Сейчас самцы нигде не сидят с самками.</p>
+{% endif %}
+</section>
+{% endif %}{% endfor %}
+
+<section class="summary-period">
+<div class="summary-period-heading">
+  <h2>Помёты и выбытие <span class="muted small">с {{ start|date:"d.m.Y" }} по сегодня</span></h2>
+  <nav class="segmented" aria-label="Период">
+    {% for value, label, days in periods %}<a href="?period={{ value }}"{% if value == period %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+  </nav>
+</div>
+{% for s in species %}{% if s.period %}
+<h3>{{ s.title }}</h3>
+<div class="table-wrap">
+<table class="summary-table">
+  <tr><th>Линия</th><th class="num">Помётов</th><th class="num">Детёнышей</th><th class="num">В среднем в помёте</th><th class="num">Выбыло</th>{% for c in s.causes %}<th class="num">{{ c }}</th>{% endfor %}</tr>
+  {% for r in s.period %}
+  <tr><td>{{ r.strain }}</td><td class="num">{{ r.litters|default:"" }}</td><td class="num">{{ r.born|default:"" }}</td><td class="num">{{ r.average|default:"" }}</td><td class="num">{{ r.left|default:"" }}</td>{% for n in r.cause_counts %}<td class="num">{{ n|default:"" }}</td>{% endfor %}</tr>
+  {% endfor %}
+  {% if s.period|length > 1 %}{% with r=s.period_total %}
+  <tr class="total-row"><td>Итого</td><td class="num">{{ r.litters|default:"" }}</td><td class="num">{{ r.born|default:"" }}</td><td class="num">{{ r.average|default:"" }}</td><td class="num">{{ r.left|default:"" }}</td>{% for n in r.cause_counts %}<td class="num">{{ n|default:"" }}</td>{% endfor %}</tr>
+  {% endwith %}{% endif %}
+</table>
+</div>
+{% endif %}{% endfor %}
+{% if not any_period %}<p class="muted">За этот период помётов и выбытия не было.</p>{% endif %}
+<p class="muted small">Помёт – детёныши одной матери и одного отца с одной датой рождения, вместе с погибшими при родах. Покупные животные без родителей помётами не считаются. «Выбыло» – перенесённые в архив за период, по дате выбытия.</p>
+</section>
+{% endblock %}

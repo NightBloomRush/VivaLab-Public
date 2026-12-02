@@ -1,0 +1,23 @@
+{% extends "vivarium/base.html" %}
+{% block title %}{% if strain %}Линия {{ strain }}{% else %}Новая линия{% endif %}{% endblock %}
+{% block section_name %}Справочники{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'dictionaries' %}">{% include "vivarium/_icon.html" with name="arrow" %} Справочники</a>
+<div class="page-heading"><div><div class="eyebrow">Справочник линий</div>
+<h1>{% if strain %}Линия {{ strain }}{% else %}Новая линия{% endif %}</h1>
+<p class="muted">{% if strain %}Записей животных этой линии: {{ count }}. Новое название сразу появится у них всех.{% else %}Линия появится в списке, когда добавляют или правят животное.{% endif %}</p></div></div>
+<div class="panel form-panel">
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button class="btn">{% if strain %}Сохранить{% else %}Добавить линию{% endif %}</button>
+    <a class="btn secondary" href="{% url 'dictionaries' %}">Отмена</a>
+  </form>
+</div>
+{% if strain and not count %}
+<div class="panel form-panel" style="margin-top:16px">
+  <p class="muted">У линии нет животных, поэтому её можно удалить.</p>
+  <form method="post" action="{% url 'strain_delete' strain.pk %}">{% csrf_token %}<button class="btn danger">Удалить линию</button></form>
+</div>
+{% endif %}
+{% endblock %}

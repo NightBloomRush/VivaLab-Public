@@ -1,0 +1,20 @@
+{# Таблица экспериментов. Ожидает: rows (из experiment_stats), empty – текст, если пусто. #}
+<div class="table-wrap">
+<table>
+  <tr><th>Эксперимент</th><th>Ответственный</th><th>Даты</th><th>Сейчас животных</th><th>Группы</th><th>Клетки</th><th>Ближайшее выведение</th><th>Выведено</th></tr>
+  {% for r in rows %}
+  <tr>
+    <td><a href="{{ r.e.get_absolute_url }}"><b>{{ r.e.name }}</b></a></td>
+    <td>{{ r.e.leader|default:"–" }}</td>
+    <td>{{ r.e.start_date|date:"d.m.Y"|default:"?" }} – {{ r.e.end_date|date:"d.m.Y"|default:"" }}</td>
+    <td>{{ r.alive }}</td>
+    <td>{{ r.groups|join:", "|default:"–" }}</td>
+    <td>{{ r.cages|join:", "|default:"–" }}</td>
+    <td>{{ r.next_cull|date:"d.m.Y"|default:"–" }}</td>
+    <td>{{ r.archived|default:"–" }}</td>
+  </tr>
+  {% empty %}
+  {% if empty %}<tr><td colspan="8" class="muted">{{ empty }}</td></tr>{% endif %}
+  {% endfor %}
+</table>
+</div>

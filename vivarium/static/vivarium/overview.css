@@ -1,0 +1,148 @@
+.overview-heading { margin-bottom: 18px; }
+.overview-heading h1 { margin: 0; }
+.overview-sheet {
+  --sheet-line: #d9e5df;
+  --sheet-dark: #215548;
+  --cage-width: 112px;
+  --label-width: 115px;
+  min-width: 0;
+  background: var(--card);
+  border: 1px solid var(--sheet-line);
+  border-radius: 12px;
+}
+.overview-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 8px 14px 0;
+  border-bottom: 1px solid var(--sheet-line);
+  border-radius: 12px 12px 0 0;
+  background: #f1f6f3;
+}
+.overview-tabs a {
+  padding: 8px 14px;
+  border: 1px solid transparent;
+  border-radius: 8px 8px 0 0;
+  color: #375c50;
+  font-weight: 600;
+  margin-bottom: -1px;
+}
+.overview-tabs a[aria-current="page"] {
+  background: var(--card);
+  border-color: var(--sheet-line);
+  border-bottom-color: var(--card);
+  box-shadow: inset 0 2px var(--sheet-dark);
+}
+.overview-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px 14px;
+  padding: 14px 16px;
+}
+.overview-filters div:first-of-type { flex: 0 1 330px; min-width: min(100%, 225px); }
+.overview-filters input[type="search"], .overview-filters select { width: 100%; min-width: 0; }
+.overview-filters .actions { margin: 0; min-height: 40px; align-items: center; gap: 10px; }
+.overview-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 24px;
+  margin: 0;
+  padding: 9px 16px;
+  border-top: 1px solid var(--sheet-line);
+  background: #f6f9f7;
+  font-size: 13px;
+}
+.overview-totals > div { display: flex; align-items: baseline; gap: 7px; }
+.overview-totals dt { color: #49635a; }
+.overview-totals dd { margin: 0; font-size: 15px; font-weight: 650; font-variant-numeric: tabular-nums; }
+
+.overview-scroll {
+  overflow: auto;
+  max-height: 84vh;
+  max-height: 84dvh;
+  border-radius: 0 0 11px 11px;
+  scroll-padding: 48px 12px 12px calc(var(--cage-width) + var(--label-width) + 12px);
+}
+.overview-scroll:focus-visible { outline-offset: -3px; }
+.overview-table {
+  min-width: calc(var(--cage-width) + var(--label-width) + 1232px);
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.overview-table col.overview-col-cage { width: var(--cage-width); }
+.overview-table col.overview-col-label { width: var(--label-width); }
+.overview-table col.overview-col-experiment { width: 142px; }
+.overview-table col.overview-col-sex { width: 54px; }
+.overview-table col.overview-col-count { width: 65px; }
+.overview-table col.overview-col-strain { width: 130px; }
+.overview-table col.overview-col-birth { width: 109px; }
+.overview-table col.overview-col-pedigree { width: 176px; }
+.overview-table col.overview-col-mating { width: 95px; }
+.overview-table col.overview-col-state { width: 185px; }
+
+.overview-table th, .overview-table td {
+  padding: 7px 9px;
+  border-right: 1px solid var(--sheet-line);
+  border-bottom: 1px solid var(--sheet-line);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.overview-table tr > :last-child { border-right: 0; }
+.overview-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--sheet-dark);
+  border-color: #366659;
+  color: #fff;
+  vertical-align: middle;
+  font-size: 12px;
+}
+.overview-table thead a { display: block; color: inherit; }
+.overview-table thead a:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.overview-table thead a span { margin-left: 4px; }
+.overview-table :is(td, th).overview-col-cage { position: sticky; left: 0; }
+.overview-table :is(td, th).overview-col-label { position: sticky; left: var(--cage-width); }
+.overview-table thead :is(.overview-col-cage, .overview-col-label) { z-index: 4; }
+.overview-table tbody :is(.overview-col-cage, .overview-col-label) {
+  z-index: 1;
+  background: var(--row-bg, var(--card));
+}
+.overview-table .overview-col-label { border-right-color: #a9bfb3; }
+.overview-table tbody .overview-col-label { font-size: inherit; }
+.overview-table tbody tr { --row-bg: #fff; }
+.overview-table tbody tr:nth-child(odd) { --row-bg: #f9fbfa; }
+.overview-table tbody tr:hover { --row-bg: #eef5f1; }
+.overview-table tbody td { background: var(--row-bg); }
+.overview-table tbody td, .overview-table tbody th { border-bottom: 1px solid var(--sheet-line); }
+.overview-table tbody .overview-species th { background: #e4eee8; color: #284c40; font-size: 13px; }
+.overview-species th > span { position: sticky; left: 9px; }
+.overview-table .overview-species small { display: inline; }
+.overview-sorted-by-cage .overview-cage-start:not(:nth-child(2)) > * { border-top: 1px solid #a9bfb3; }
+.overview-table .overview-number { text-align: center; font-variant-numeric: tabular-nums; font-weight: 650; }
+.overview-table small { display: block; color: #506a61; font-size: 11px; }
+.overview-table details { margin-top: 4px; }
+.overview-table summary { color: var(--accent); font-weight: 600; cursor: pointer; }
+.overview-table .overview-line { background: #eef5ed; color: #365d3f; }
+.overview-table .overview-experiment { background: #ebeffc; }
+.overview-table .overview-experiment a { color: #344f8a; font-weight: 650; }
+.overview-table .overview-gfp { background: #dff2e5; }
+.overview-table tbody .overview-cage-breeding { background: #fff2cf; }
+.overview-table tbody .overview-cage-pregnant { background: #fbe4ef; }
+.overview-table tbody .overview-cage-danger { background: #fbe1de; }
+.overview-table tbody .overview-cage-warn { background: #ffedc9; }
+.overview-table .overview-highlight { box-shadow: inset 3px 0 var(--hl); }
+.overview-notice-danger, .overview-notice-danger > summary { color: var(--danger); }
+.overview-notice-warn, .overview-notice-warn > summary { color: var(--warn); }
+.overview-notice[class*=" alert-color-"], .overview-notice[class*=" alert-color-"] > summary { color: var(--alert-color); }
+.overview-note + .overview-note { margin-top: 8px; }
+.overview-empty { border-top: 1px solid var(--sheet-line); margin: 0; padding: 18px 16px; }
+
+@media (max-width: 600px) {
+  .overview-sheet { --cage-width: 95px; --label-width: 91px; }
+  .overview-filters div:first-of-type { flex-basis: 100%; }
+}

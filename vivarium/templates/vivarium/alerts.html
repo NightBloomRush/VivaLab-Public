@@ -1,0 +1,14 @@
+{% extends "vivarium/base.html" %}
+{% block title %}Оповещения{% endblock %}
+{% block section_name %}Оповещения{% endblock %}
+{% block content %}
+<div class="page-heading"><div><h1>Оповещения</h1>
+<p class="muted">Здесь собраны сроки, отметки и предупреждения по родословной.</p></div></div>
+<ul class="alerts">
+  {% for al in alerts %}
+  {% include "vivarium/_alert.html" with first_alert=forloop.first %}
+  {% empty %}
+  <li class="empty-state" data-tour-alert>{% include "vivarium/_icon.html" with name="check" %}<h2>Всё под контролем</h2><p class="muted">На сегодня оповещений нет.</p></li>
+  {% endfor %}
+</ul>
+{% endblock %}

@@ -1,0 +1,56 @@
+{% extends "vivarium/base.html" %}
+{% block title %}Животные{% endblock %}
+{% block section_name %}Животные{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><h1>Животные</h1><p class="muted">Животных: {{ total }} · записей: {{ animals|length }}</p></div>
+  <a class="btn secondary" href="{% url 'registry_download' %}">{% include "vivarium/_icon.html" with name="download" %} Реестр в Excel</a>
+</div>
+
+<form method="get" class="panel registry-filters">
+  <input type="hidden" name="sort" value="{{ sort }}">
+  {% for field in form %}
+    <div>{{ field.label_tag }}{{ field }}{{ field.errors }}</div>
+  {% endfor %}
+  <div class="actions"><button class="btn">Показать</button> <a href="{% url 'animal_list' %}">Сбросить</a></div>
+</form>
+
+<div class="table-wrap">
+  <table class="registry-table">
+    <thead><tr>
+      {% for column in columns %}
+        <th scope="col"{% if column.direction %} aria-sort="{{ column.direction }}"{% endif %}>
+          <a href="{% querystring sort=column.next_sort %}">{{ column.label }}{% if column.direction %}
+            <span aria-hidden="true">{% if column.direction == 'descending' %}↓{% else %}↑{% endif %}</span>{% endif %}</a>
+        </th>
+      {% endfor %}
+    </tr></thead>
+    <tbody>
+      {% for a in animals %}
+        <tr>
+          <td>{% if a.cage %}<a href="{{ a.cage.get_absolute_url }}">{{ a.cage }}</a>{% else %}–{% endif %}</td>
+          <td>{% include "vivarium/_animal_link.html" with tour=True %} {% include "vivarium/_animal_badges.html" %}</td>
+          <td>{{ a.strain }}</td>
+          <td>{% include "vivarium/_sex.html" %}</td>
+          <td>{{ a.count }}</td>
+          <td>{{ a.gfp_display }}</td>
+          <td>{{ a.birth_date|date:"d.m.Y"|default:"–" }}</td>
+          <td>{{ a.age_display }}</td>
+          <td>{% if a.mother or a.father %}
+            {% if a.mother %}<a href="{{ a.mother.get_absolute_url }}">{{ a.mother.label }}</a>{% else %}–{% endif %} ×
+            {% if a.father %}<a href="{{ a.father.get_absolute_url }}">{{ a.father.label }}</a>{% else %}–{% endif %}
+          {% else %}{{ a.pedigree_raw|default:"–" }}{% endif %}</td>
+          <td>{{ a.mating_date|date:"d.m.Y"|default:"–" }}</td>
+          <td>{% if a.experiment %}<a href="{{ a.experiment.get_absolute_url }}">{{ a.experiment }}</a>{% else %}На линии{% endif %}</td>
+          <td>{{ a.exp_group|default:"–" }}</td>
+          <td>{{ a.ear_mark|default:"–" }}</td>
+          <td>{{ a.experiment_date|date:"d.m.Y"|default:"–" }}</td>
+          <td>{% if a.comment %}<a class="registry-comment" href="{{ a.get_absolute_url }}#animal-comment" title="{{ a.comment }}">{{ a.comment }}</a>{% else %}–{% endif %}</td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="{{ columns|length }}" class="muted">Подходящих записей нет.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

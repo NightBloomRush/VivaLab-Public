@@ -1,0 +1,2 @@
+{% if not cloud_banner_only %}{% include "disksync/_status_details.html" %}{% endif %}
+<template data-cloud-banner-fragment{% if cloud_pending %} data-cloud-pending{% endif %}>{% if sync %}{% include "disksync/_banner.html" %}{% endif %}</template>

@@ -1,0 +1,78 @@
+{% load static %}<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f7f8">
+  <title>{% block title %}Виварий{% endblock %} – VivaLab</title>
+  <link rel="icon" href="{% static 'vivarium/v-mouse.svg' %}" type="image/svg+xml">
+  <link rel="stylesheet" href="{% static 'vivarium/style.css' %}?v=7">
+  {% block extra_head %}{% endblock %}
+  <script src="{% static 'vivarium/cages.js' %}" defer></script>
+  <script src="{% static 'vivarium/cage-drag.js' %}" defer></script>
+  <script src="{% static 'vivarium/searchable-select.js' %}?v=2" defer></script>
+  {% if quick_tour %}<script src="{% static 'vivarium/quick-tour.js' %}" defer></script>{% endif %}
+  {% if sync %}<script src="{% static 'vivarium/cloud.js' %}?v=2" defer></script>{% endif %}
+</head>
+<body>
+{% include "vivarium/_icons.html" %}
+<a class="skip-link" href="#main">Перейти к содержимому</a>
+<aside class="sidebar">
+  <a class="brand" href="{% url 'cage_list' %}" aria-label="VivaLab – главная">
+    {% include "vivarium/_brand_mark.html" %}
+    <span>VivaLab<small>Учёт животных</small></span>
+  </a>
+  <form class="global-search" method="get" action="{% url 'search' %}" role="search">
+    <label class="search-field">{% include "vivarium/_icon.html" with name="search" %}<input type="search" name="q" value="{% if request.resolver_match.url_name == 'search' %}{{ request.GET.q }}{% endif %}" placeholder="Номер или слово" aria-label="Поиск по реестру" required>{% include "vivarium/_required_star.html" %}</label>
+  </form>
+  <div class="nav-caption">Рабочее пространство</div>
+  <nav aria-label="Основная навигация">
+    {% with u=request.resolver_match.url_name %}
+    <a href="{% url 'cage_list' %}"{% if u == 'cage_list' or u == 'cage_detail' or u == 'cage_edit' or u == 'cage_create' or u == 'animal_detail' or u == 'animal_move' or u == 'animal_remove' or u == 'animal_birth' or u == 'animal_experiment' %} class="active" aria-current="page"{% endif %}>{% include "vivarium/_icon.html" with name="grid" %}<span>Клетки</span></a>
+    <a href="{% url 'animal_list' %}"{% if u == 'animal_list' %} class="active" aria-current="page"{% endif %}>{% include "vivarium/_icon.html" with name="animals" %}<span>Животные</span></a>
+    <a href="{% url 'overview' %}"{% if u == 'overview' %} class="active" aria-current="page"{% endif %}>{% include "vivarium/_icon.html" with name="list" %}<span>Обзор вивария</span></a>
+    <a href="{% url 'alert_list' %}"{% if u == 'alert_list' %} class="active" aria-current="page"{% endif %}>{% include "vivarium/_icon.html" with name="bell" %}<span>Оповещения</span>{% if nav_alerts %}<span class="count">{{ nav_alerts }}</span>{% endif %}</a>
+    <a href="{% url 'pair_check' %}"{% if u == 'pair_check' %} class="active" aria-current="page"{% endif %}>{% include "vivarium/_icon.html" with name="branch" %}<span>Подбор пары</span></a>
+    <a href="{% url 'animal_pick' %}"{% if u == 'animal_pick' %} class="active" aria-current="page"{% endif %}>{% include "vivarium/_icon.html" with name="animals" %}<span>Подбор животных</span></a>
+    <a href="{% url 'experiment_list' %}"{% if u == 'experiment_list' or u == 'experiment_detail' or u == 'experiment_create' or u == 'experiment_edit' or u == 'experiment_cull' or u == 'experiment_add_transfer' or u == 'experiment_confirm_transfer' %} class="active" aria-current="page"{% endif %}>{% include "vivarium/_icon.html" with name="tube" %}<span>Эксперименты</span></a>
+    <a href="{% url 'summary' %}"{% if u == 'summary' %} class="active" aria-current="page"{% endif %}>{% include "vivarium/_icon.html" with name="chart" %}<span>Сводка</span></a>
+    <a href="{% url 'event_list' %}"{% if u == 'event_list' %} class="active" aria-current="page"{% endif %}>{% include "vivarium/_icon.html" with name="history" %}<span>История</span></a>
+    <a href="{% url 'archive' %}"{% if u == 'archive' %} class="active" aria-current="page"{% endif %}>{% include "vivarium/_icon.html" with name="archive" %}<span>Архив</span></a>
+    {% if is_admin %}<a href="{% url 'import_database' %}"{% if u == 'import_database' or u == 'import_issues' %} class="active" aria-current="page"{% endif %}>{% include "vivarium/_icon.html" with name="file" %}<span>Импорт</span></a>{% endif %}
+    <a href="{% url 'disksync:status' %}"{% if request.resolver_match.app_name == 'disksync' %} class="active" aria-current="page"{% endif %}>{% include "vivarium/_icon.html" with name="cloud" %}<span>Облако</span></a>
+    <a href="{% url 'help' %}"{% if u == 'help' %} class="active" aria-current="page"{% endif %}>{% include "vivarium/_icon.html" with name="help" %}<span>Справка</span></a>
+    {% if is_admin %}<a href="{% url 'dictionaries' %}"{% if u == 'dictionaries' or u == 'strain_create' or u == 'strain_edit' %} class="active" aria-current="page"{% endif %}>{% include "vivarium/_icon.html" with name="list" %}<span>Справочники</span></a>{% endif %}
+    {% if is_admin %}<a href="{% url 'user_list' %}"{% if u == 'user_list' or u == 'user_create' or u == 'user_edit' %} class="active" aria-current="page"{% endif %}>{% include "vivarium/_icon.html" with name="settings" %}<span>Пользователи</span></a>{% endif %}
+    {% endwith %}
+    {% if user.is_staff %}<a class="mobile-admin" href="{% url 'admin:index' %}">{% include "vivarium/_icon.html" with name="settings" %}<span>Администрирование</span></a>{% endif %}
+  </nav>
+  <div class="sidebar-bottom">
+    {% if user.is_staff %}<a class="admin-link" href="{% url 'admin:index' %}">{% include "vivarium/_icon.html" with name="settings" %} Администрирование {% include "vivarium/_icon.html" with name="arrow" %}</a>{% endif %}
+    {% if can_quit and user.is_authenticated %}<form method="post" action="{% url 'quit' %}">{% csrf_token %}<button class="quit-button" title="Программа закроется. Снова запустить – ярлыком VivaLab на рабочем столе">{% include "vivarium/_icon.html" with name="power" %} Выключить программу</button></form>{% endif %}
+    <div class="workspace-label"><span class="status-dot"></span> Лабораторный учёт<small>Животные и родословные</small></div>
+  </div>
+</aside>
+<div class="workspace">
+  <header class="topbar">
+    <nav class="breadcrumb" aria-label="Путь к странице">
+      {% block header_path %}<span>VivaLab</span> <span aria-hidden="true">/</span> <span aria-current="page">{% block section_name %}Рабочее пространство{% endblock %}</span>{% endblock %}
+    </nav>
+    {% if vivalab_version %}<span class="muted small">{{ vivalab_version }}</span>{% endif %}
+    {% if sync %}{% include "disksync/_banner.html" %}{% endif %}
+    <span class="today">{% include "vivarium/_icon.html" with name="calendar" %}{% now "j E Y" %}</span>
+    {% if user.is_authenticated %}
+    <div class="user-bar">
+      <span class="user-name">{{ user_display }}</span><span class="user-role">{{ user_role_label }}</span>
+      {% if can_edit %}<a class="password-link" href="{% url 'password_change' %}">пароль</a>{% endif %}
+      <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="btn small secondary">Выйти</button></form>
+    </div>
+    {% endif %}
+  </header>
+  <main id="main" class="wrap" tabindex="-1"{% if sync and can_edit and request.resolver_match.app_name != 'disksync' %} data-save-ready="{% url 'disksync:save_ready' %}"{% endif %}>
+    {% if messages %}<ul class="messages" role="status">{% for m in messages %}<li class="{{ m.tags }}">{% if m.level >= 30 %}{% include "vivarium/_icon.html" with name="alert" %}{% else %}{% include "vivarium/_icon.html" with name="check" %}{% endif %}{{ m }}</li>{% endfor %}</ul>{% endif %}
+    {% block content %}{% endblock %}
+  </main>
+</div>
+{% if quick_tour %}{% include "vivarium/_quick_tour.html" %}{% endif %}
+</body>
+</html>

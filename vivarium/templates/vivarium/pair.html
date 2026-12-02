@@ -1,0 +1,91 @@
+{% extends "vivarium/base.html" %}
+{% block title %}Подбор пары{% endblock %}
+{% block section_name %}Подбор пары{% endblock %}
+{% block content %}
+{% url 'pair_check' as pair_url %}
+<div class="page-heading"><h1>Подбор пары</h1></div>
+<nav class="actions pair-modes" aria-label="Способ подбора пары">
+  <a class="btn{% if mode != 'auto' %} secondary{% endif %}" href="{{ pair_url }}"{% if mode == 'auto' %} aria-current="true"{% endif %}>Автоматический подбор</a>
+  <a class="btn{% if mode != 'manual' %} secondary{% endif %}" href="{{ pair_url }}?mode=manual{% if suggestions %}&amp;{% if suggestions.source.sex == 'F' %}female{% else %}male{% endif %}={{ suggestions.source.pk }}{% endif %}"{% if mode == 'manual' %} aria-current="true"{% endif %}>Ручная проверка</a>
+</nav>
+
+{% if not verdicts %}
+<section class="panel form-panel pair-form">
+  <form method="get" action="{{ pair_url }}">
+    {{ form.non_field_errors }}
+    {% if mode == 'manual' %}
+      <div class="form-grid">
+        {% for field in form %}
+          <div><p>{{ field.label_tag }}{{ field }}</p>{{ field.errors }}</div>
+        {% endfor %}
+      </div>
+      <button class="btn">{% include "vivarium/_icon.html" with name="check" %} Проверить совместимость</button>
+    {% else %}
+      <p class="muted">Выберите самку или самца, чтобы найти партнёров.</p>
+      <p>{{ form.animal.label_tag }}{{ form.animal }}</p>
+      {{ form.animal.errors }}
+      <button class="btn">{% include "vivarium/_icon.html" with name="search" %} Найти партнёров</button>
+    {% endif %}
+  </form>
+</section>
+{% endif %}
+
+{% if suggestions %}
+<section class="panel" aria-labelledby="partner-list-title">
+  <h2 id="partner-list-title">Возможные партнёры для <a href="{{ suggestions.source.get_absolute_url }}">{{ suggestions.source }}</a></h2>
+  {% if suggestions.unavailable %}
+    <p>{{ suggestions.unavailable }}</p>
+  {% elif suggestions.candidates %}
+    <ul class="pair-candidates" role="list">
+      {% for candidate in suggestions.candidates %}
+      {% with a=candidate.animal k=candidate.relationship %}
+      <li class="pair-candidate{% if candidate.warnings %} pair-candidate-warn{% endif %}">
+        {% include "vivarium/_pair_animal.html" %}
+        <div class="pair-candidate-notes">
+          {% if k.r and k.level != 'close' %}<div>{{ k.relation|capfirst }} · {{ candidate.relatedness_percent }}</div>
+          {% elif not k.r and not candidate.incomplete %}<div>Общих предков в известных записях не найдено.</div>{% endif %}
+          {% if candidate.incomplete %}<div class="muted">Родословная неполная{% if not k.r %} – родство неизвестно{% endif %}.</div>{% endif %}
+          {% for warning in candidate.warnings %}<div class="pair-warning">{% include "vivarium/_icon.html" with name="alert" %} {{ warning }}</div>{% endfor %}
+        </div>
+        <a class="btn secondary" href="?animal={{ suggestions.source.pk }}&amp;female={% if suggestions.source.sex == 'F' %}{{ suggestions.source.pk }}&amp;male={{ a.pk }}{% else %}{{ a.pk }}&amp;male={{ suggestions.source.pk }}{% endif %}">Проверить пару</a>
+      </li>
+      {% endwith %}
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p>Подходящих свободных животных нет.</p>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if verdicts %}
+<section class="panel pair-result" aria-labelledby="pair-result-title">
+  <h2 id="pair-result-title" class="pair-result-title {{ result_level }}">
+    {% if result_level == 'block' %}{% include "vivarium/_icon.html" with name="alert" %} Ссаживать нельзя
+    {% elif result_level == 'warn' %}{% include "vivarium/_icon.html" with name="alert" %} Ссаживать можно с предупреждениями
+    {% else %}{% include "vivarium/_icon.html" with name="check" %} Ссаживать можно{% endif %}
+  </h2>
+  <div class="pair-flow">
+    {% for a in pair %}
+      {% include "vivarium/_pair_animal.html" %}
+      {% if forloop.first %}<span class="pair-connector {{ result_level }}" aria-hidden="true">×</span>{% endif %}
+    {% endfor %}
+  </div>
+  <ul class="verdicts" role="list">{% for v in verdicts %}<li class="verdict {{ v.level }}">{{ v.text }}</li>{% endfor %}</ul>
+  {% if pedigree_paths %}
+  <section class="pair-pedigree" aria-labelledby="pair-pedigree-title">
+    <h3 id="pair-pedigree-title">Родословная пары</h3>
+    <p class="muted small">Линии идут от родителей к потомкам.</p>
+    {% include "vivarium/_kinship_diagrams.html" %}
+  </section>
+  {% endif %}
+  <div class="actions pair-result-actions">
+    {% if source %}
+      <a class="btn secondary" href="{{ pair_url }}?animal={{ source.pk }}">К списку партнёров</a>
+    {% else %}
+      <a class="btn secondary" href="{{ pair_url }}?mode=manual&amp;female={{ pair.0.pk }}&amp;male={{ pair.1.pk }}">Изменить пару</a>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
+{% endblock %}

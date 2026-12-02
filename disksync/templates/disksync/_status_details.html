@@ -1,0 +1,137 @@
+{% if not sync %}
+<div class="panel">
+  <h2>Синхронизация выключена</h2>
+  <p>Правки сохраняются на этом ПК.</p>
+  {% if is_admin %}
+    <h3>Подключить Яндекс-диск</h3>
+    {% url 'disksync:connect' as connect_url %}
+    {% include "disksync/_connect_form.html" %}
+  {% endif %}
+</div>
+{% else %}
+
+{% if reconnect and is_admin %}
+<div class="panel">
+  <h2>Подключить Яндекс-диск заново</h2>
+  <p>Яндекс не принял строку для подключения. Получите новую. Правки сохранены на этом ПК.</p>
+  {% url 'disksync:connect' as connect_url %}
+  {% include "disksync/_connect_form.html" %}
+</div>
+{% endif %}
+
+{% if sync.conflict %}
+<div class="panel sync-conflict">
+  <h2>Конфликт версий</h2>
+  <ul class="alerts"><li class="alert danger">{{ sync.conflict }}</li></ul>
+  <p class="muted">Перед заменой программа сохранит прежнюю базу: местную – в <code>{{ local_dir }}\backups</code>, облачную – в резервных копиях на Диске.</p>
+  {% if can_edit %}<div class="actions">
+    <form method="post" data-cloud-action action="{% url 'disksync:action' 'keep-cloud' %}">{% csrf_token %}
+      <button class="btn">Взять версию из облака</button>
+    </form>
+    <form method="post" data-cloud-action action="{% url 'disksync:action' 'keep-local' %}" class="sync-confirm">{% csrf_token %}
+      <label><input type="checkbox" name="confirm" value="1" required> Подтверждаю замену версии в облаке {% include "vivarium/_required_star.html" %}</label>
+      <button class="btn secondary">Оставить версию этого ПК</button>
+    </form>
+  </div>{% endif %}
+</div>
+{% endif %}
+
+<div class="panel">
+  <h2>Правка</h2>
+  {% if sync.connection_timed_out and not sync.conflict and not reconnect %}
+    <p class="alert warn" role="status">{{ sync.connection_timeout_message }}{% if sync.dirty %} Изменения сохранены на этом компьютере.{% endif %}</p>
+    {% if can_edit or not sync.editing %}
+    <form method="post" data-cloud-action action="{% if can_edit %}{% url 'disksync:action' 'retry' %}{% else %}{% url 'disksync:action' 'pull' %}{% endif %}">{% csrf_token %}
+      <button class="btn">Повторить подключение</button>
+    </form>
+    {% endif %}
+  {% elif sync.editing %}
+    <p><strong>Изменения вносите вы</strong> ({{ sync.who }}) с {{ sync.since|date:"j E H:i" }}.</p>
+    {% if sync.offline_edit %}
+      <ul class="alerts"><li class="alert warn">Изменения сохраняются на этом ПК и уйдут в облако после подключения. Если базу за это время изменили на другом ПК, придётся выбрать версию.{% for r in sync.offline_risks %} {{ r }}{% endfor %}</li></ul>
+    {% endif %}
+    {% if sync.finish_pending %}
+      <ul class="alerts"><li class="alert warn">Правка на этом ПК закончена. Программа освободит облако, когда изменения будут отправлены.</li></ul>
+    {% endif %}
+    {% if sync.dirty %}
+      <ul class="alerts"><li class="alert warn">Есть изменения, ещё не отправленные в облако.{% if sync.push_error %} {{ sync.push_error }}{% endif %} Они сохранены на этом ПК, программа отправит их сама.</li></ul>
+    {% endif %}
+    {% if can_edit %}<div class="actions">
+      {% if not sync.finish_pending %}<form method="post" data-cloud-action action="{% url 'disksync:action' 'finish' %}">{% csrf_token %}<button class="btn">Закончить правку</button></form>{% endif %}
+      {% if sync.dirty %}<form method="post" data-cloud-action action="{% url 'disksync:action' 'push' %}">{% csrf_token %}<button class="btn secondary">Отправить сейчас</button></form>{% endif %}
+    </div>{% endif %}
+    <p class="muted small sync-note">Если ничего не менять 2 часа, правка закончится сама, и блокировка освободится для других.</p>
+  {% elif sync.other %}
+    <p>Сейчас изменения вносит <strong>{{ sync.other.label }}</strong>{% if sync.other_since %} с {{ sync.other_since|date:"j E H:i" }}{% endif %}. На этом ПК можно смотреть данные.</p>
+    {% if sync.other_heartbeat %}<p class="muted">Последний сигнал от того ПК: {{ sync.other_heartbeat|date:"j E H:i" }}.</p>{% endif %}
+    {% if can_edit %}<form method="post" data-cloud-action action="{% url 'disksync:action' 'break' %}" class="sync-confirm">{% csrf_token %}
+      {% if sync.other_stale %}
+        <ul class="alerts"><li class="alert warn">От того ПК 15 минут не было сигнала. VivaLab снимет блокировку при проверке облака.</li></ul>
+      {% else %}
+        <p class="muted small">Снимать блокировку стоит, только если на том ПК правку точно не продолжат. Его неотправленные изменения в облако не попадут: программа там сохранит их отдельной копией.</p>
+      {% endif %}
+      <button class="btn {% if sync.other_stale %}danger{% else %}secondary{% endif %}">Снять блокировку</button>
+    </form>{% endif %}
+  {% else %}
+    <p>Сейчас никто не вносит изменения.</p>
+    {% if sync.online is False %}<p class="muted">Связи с облаком нет. Править всё равно можно: изменения сохранятся на этом ПК и уйдут в облако, когда связь вернётся. Если в это время кто-то правит на другом ПК, придётся выбрать одну из версий.</p>{% endif %}
+    {% if not can_edit %}<p class="muted">У вас доступ только для просмотра.</p>
+    {% else %}<form method="post" data-cloud-action action="{% url 'disksync:action' 'begin' %}">{% csrf_token %}
+      {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+      <button class="btn">Начать правку</button>
+    </form>{% endif %}
+  {% endif %}
+  {% if sync.tables_error %}<p class="alert warn">{{ sync.tables_error }}</p>{% endif %}
+  {% if sync.last_push and not sync.dirty and not sync.finish_pending and not sync.conflict and not reconnect %}
+    <p class="muted">Всё отправлено в облако, последний раз в {{ sync.last_push|date:"H:i" }}.</p>
+  {% endif %}
+</div>
+
+<div class="cols">
+  <div class="panel">
+    <h2>Состояние</h2>
+    <dl class="props">
+      <dt>Связь с облаком</dt>
+      <dd>{% if sync.online %}<span class="badge gfp">есть</span>{% elif sync.online is None %}не проверялась{% else %}<span class="badge danger">нет</span> <span class="muted">{{ sync.error }}</span>{% endif %}
+        {% if sync.checked_at %}<span class="muted small">· проверено {{ sync.checked_at|date:"H:i" }}</span>{% endif %}</dd>
+      {% if sync.online and sync.error %}<dt>Замечание</dt><dd>{{ sync.error }}</dd>{% endif %}
+      <dt>Версия в облаке</dt><dd>{% if sync.remote_exists %}сохранена {{ sync.remote_modified|date:"j E Y, H:i" }}{% else %}базы в облаке нет{% endif %}</dd>
+      <dt>На этом ПК</dt>
+      <dd>{% if sync.remote_newer %}<span class="badge warn">в облаке новее</span>{% else %}последняя версия{% endif %}
+        {% if sync.last_pull %}<span class="muted small">· получена {{ sync.last_pull|date:"j E H:i" }}</span>{% endif %}</dd>
+      <dt>Папка на диске</dt><dd><code>{{ sync.remote_dir }}</code></dd>
+      <dt>Для телефона</dt><dd><code>{{ sync.phone_table }}</code> <span class="muted small">– обновляется, когда правку заканчивают</span></dd>
+      <dt>Весь реестр</dt><dd><code>{{ sync.registry_table }}</code> <span class="muted small">– живые, архив, предки, заметки и история; открывается без программы</span></dd>
+      <dt>База на ПК</dt><dd><code>{{ db_path }}</code></dd>
+    </dl>
+    {% if not sync.editing and not sync.connection_timed_out %}
+    <form method="post" data-cloud-action action="{% url 'disksync:action' 'pull' %}" class="sync-note">{% csrf_token %}<button class="btn secondary">Проверить обновления</button></form>
+    {% endif %}
+  </div>
+
+  <div class="panel">
+    <h2>Резервные копии</h2>
+    <p class="muted small">На этом компьютере копии хранятся за 14 дней, в облаке – за 30 дней. Для восстановления обратитесь к администратору.</p>
+    <h3>Проверка копий</h3>
+    <div class="backup-check">
+    {% if sync.backup_checks %}
+      <ul class="alerts">{% for r in sync.backup_checks %}
+        <li class="alert {% if r.ok %}ok{% elif r.ok is False %}danger{% else %}info{% endif %}"><span class="cat">{{ r.title }}</span>
+          {% if r.ok %}копия открывается, данные на месте{% elif r.ok is False %}копия не прошла проверку{% endif %}{% if r.name %} – <code>{{ r.name }}</code>{% endif %}.
+          <span class="muted small">{{ r.text }}{% if r.at %} · проверено {{ r.at|date:"j E H:i" }}{% endif %}</span></li>
+      {% endfor %}</ul>
+      {% if sync.backup_check_failed %}<p class="small">Для восстановления понадобится более ранняя копия. Обратитесь к администратору.</p>{% endif %}
+      <p class="muted small">Программа проверяет копии сама раз в неделю{% if sync.backup_check_next %}, следующая проверка – {{ sync.backup_check_next|date:"j E" }}{% endif %}.</p>
+    {% else %}
+      <p class="muted small">Ещё не проверялись. Программа проверит последние копии сама в течение минуты после запуска, потом раз в неделю.</p>
+    {% endif %}
+    {% if can_edit %}<form method="post" data-cloud-action action="{% url 'disksync:action' 'verify' %}">{% csrf_token %}<button class="btn small secondary">Проверить сейчас</button></form>{% endif %}
+    </div>
+    <h3>В облаке</h3>
+    {% if cloud_backups is None %}<p class="muted">Список копий пока не получен.</p>
+    {% else %}<ul class="sync-files">{% for b in cloud_backups %}<li><code>{{ b.name }}</code> <span class="muted">{{ b.size|filesizeformat }}</span></li>{% empty %}<li class="muted">Пока нет.</li>{% endfor %}</ul>{% endif %}
+    <h3>На этом ПК</h3>
+    <ul class="sync-files">{% for p in local_backups %}<li><code>{{ p.name }}</code></li>{% empty %}<li class="muted">Пока нет.</li>{% endfor %}</ul>
+  </div>
+</div>
+{% endif %}

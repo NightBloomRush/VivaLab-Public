@@ -1,0 +1,29 @@
+{% if can_edit and hat_form %}
+<details class="animal-hat-picker"{% if hat_form.is_bound %} open{% endif %}>
+  <summary aria-label="Выбрать шапочку" title="Выбрать шапочку">
+    {% include "vivarium/_animal_avatar.html" with species=animal.species sex=animal.sex gfp=animal.gfp hat=animal.hat hat_label=animal.get_hat_display large=True only %}
+    <span class="animal-hat-toggle" aria-hidden="true"></span>
+  </summary>
+  <form class="animal-hat-form" method="post" action="{% url 'animal_hat' animal.pk %}">
+    {% csrf_token %}
+    {{ hat_form.non_field_errors }}
+    <fieldset class="hat-field">
+      <legend>{{ hat_form.hat.label }}</legend>
+      {{ hat_form.hat.errors }}
+      {% if animal.count > 1 %}<p class="muted small">Шапочка относится ко всей группе.</p>{% endif %}
+      <div class="hat-options">
+        {% for option in hat_form.hat %}
+          {{ option.tag }}
+          <label for="{{ option.id_for_label }}">
+            {% include "vivarium/_animal_hat.html" with hat=option.data.value only %}
+            {{ option.choice_label }}
+          </label>
+        {% endfor %}
+      </div>
+    </fieldset>
+    <button class="btn" type="submit">Сохранить</button>
+  </form>
+</details>
+{% else %}
+  {% include "vivarium/_animal_avatar.html" with species=animal.species sex=animal.sex gfp=animal.gfp hat=animal.hat hat_label=animal.get_hat_display large=True only %}
+{% endif %}

@@ -1,0 +1,89 @@
+{% extends "vivarium/base.html" %}
+{% block title %}Клетка {{ cage }}{% endblock %}
+{% block header_path %}
+  <a href="{% url 'cage_list' %}">Все клетки</a> <span aria-hidden="true">/</span> <span aria-current="page">Клетка {{ cage }}</span>
+{% endblock %}
+{% block content %}
+<div class="page-heading cage-heading{% if alert_level %} alert-{{ alert_level }}{% endif %}"><div><div class="eyebrow">{{ cage.get_species_display }}</div>
+<h1>Клетка {{ cage }}
+  {% if cage.is_breeding %}<span class="badge breed"{% if cage.breeding != 'auto' %} title="Отмечено вручную"{% endif %}>для размножения{% if cage.breeding != 'auto' %} (вручную){% endif %}</span>{% elif cage.breeding == 'no' %}<span class="badge neutral" title="Отмечено вручную, хотя номер на «Б»">не для размножения (вручную)</span>{% endif %}
+  {% for m in cage.marks %}<span class="badge {{ m.level }}">{{ m.title }}</span>{% endfor %}
+  {% if cage.highlight %}<span class="badge hl hl-{{ cage.highlight }}">выделена</span>{% endif %}
+</h1>
+<p class="muted">{% if cage.highlight %}<span class="hl-note hl-{{ cage.highlight }}">Выделена{% if cage.highlight_note %}: {{ cage.highlight_note }}{% endif %}</span>{% else %}Состав клетки, родословные и отметки о состоянии.{% endif %}</p></div>
+{% if can_edit %}<div class="actions">
+  <a class="btn" href="{% url 'animal_create' %}?cage={{ cage.pk }}">Добавить животное</a>
+  <a class="btn secondary" href="{% url 'cage_edit' cage.pk %}">Изменить клетку</a>
+  {% if not animals %}<a class="btn secondary" href="{% url 'cage_delete' cage.pk %}">Удалить клетку</a>{% endif %}
+</div>{% endif %}</div>
+
+{% if alerts %}
+<ul class="alerts">
+  {% for al in alerts %}
+  <li class="alert {{ al.level }}{% if al.color_class %} {{ al.color_class }}{% endif %}"><span class="cat">{{ al.display_category }}</span>{{ al.text }}</li>
+  {% endfor %}
+</ul>
+{% endif %}
+
+<div class="table-wrap">
+<table>
+  <tr><th>Номер</th><th>Пол</th><th>Кол-во</th><th>Возраст</th><th>Линия</th><th>Родители</th><th>Эксперимент</th>{% if can_edit %}<th scope="col">Действия</th>{% endif %}</tr>
+  {% for a in animals %}
+  <tr>
+    <td>{% include "vivarium/_animal_link.html" %} {% include "vivarium/_animal_badges.html" %}</td>
+    <td>{% include "vivarium/_sex.html" %}</td>
+    <td>{{ a.count }}</td>
+    <td>{{ a.age_display }}<div class="muted small">{{ a.birth_date|date:"d.m.Y"|default:"" }}</div></td>
+    <td>{{ a.strain }}</td>
+    <td>{% if a.mother %}<a href="{{ a.mother.get_absolute_url }}">{{ a.mother.label }}</a>{% else %}–{% endif %} × {% if a.father %}<a href="{{ a.father.get_absolute_url }}">{{ a.father.label }}</a>{% else %}–{% endif %}{% if a.origin %}<div class="muted small">{{ a.origin }}</div>{% endif %}</td>
+    <td>{% if a.experiment %}<a href="{{ a.experiment.get_absolute_url }}">{{ a.experiment }}</a>{% if a.exp_group %}<div class="small">{{ a.exp_group }}</div>{% endif %}{% if a.ear_mark %}<div class="muted small">метка: {{ a.ear_mark }}</div>{% endif %}{% else %}на линии{% endif %}{% if a.mating_date %}<div class="muted small">ссажены {{ a.mating_date|date:"d.m.Y" }}</div>{% endif %}</td>
+    {% if can_edit %}
+    <td>
+      <div class="cage-animal-actions" role="group" aria-label="Действия для {{ a.label }}">
+        <a class="btn small secondary" href="{% url 'animal_edit' a.pk %}">Изменить</a>
+        <a class="btn small secondary" href="{% url 'animal_move' a.pk %}">Переместить</a>
+        <a class="btn small secondary" href="{% url 'animal_experiment' a.pk %}">{% if a.experiment %}Изменить группу{% else %}В эксперимент{% endif %}</a>
+        <a class="btn small secondary cage-animal-removal" href="{% url 'animal_remove' a.pk %}">Выбытие</a>
+        {% if a.sex == 'F' and a.pregnant %}<a class="btn small" href="{% url 'animal_birth' a.pk %}">Роды</a>{% endif %}
+        {% if a.sex == 'U' %}<a class="btn small" href="{% url 'animal_split' a.pk %}">{% if a.is_with_mother %}Рассадить{% else %}Указать пол{% endif %}</a>
+        {% elif a.count > 1 %}<a class="btn small secondary" href="{% url 'animal_split' a.pk %}">Разделить</a>{% endif %}
+      </div>
+    </td>
+    {% endif %}
+  </tr>
+  {% empty %}
+  <tr><td colspan="{% if can_edit %}8{% else %}7{% endif %}" class="muted">Клетка пуста.</td></tr>
+  {% endfor %}
+</table>
+</div>
+
+{% if can_edit %}<div class="panel marks-panel" style="margin-top:16px">
+  <h2>Состояние клетки</h2>
+  <p class="muted small">Травма и болезнь делают клетку красной, агрессия – жёлтой.</p>
+  <form method="post" action="{% url 'cage_marks' cage.pk %}">
+    {% csrf_token %}
+    <input type="hidden" name="pregnancy_initial" value="">
+    {% include "vivarium/_health_mark_fields.html" %}
+    <h3>Выделить клетку</h3>
+    <p class="muted small">Если нужно, чтобы клетку было видно в списке, а правила её не отмечают. Цвет выберите любой.</p>
+    <div class="marks">
+      <div class="mark-row"><div>{{ form.highlight.label_tag }}{{ form.highlight }}</div>
+        <div class="mark-note">{{ form.highlight_note.label_tag }}{{ form.highlight_note }}</div></div>
+    </div>
+    {% if females %}
+    <h3>Беременность</h3>
+    <div class="marks">
+      {% for f in females %}
+      <input type="hidden" name="pregnancy_initial" value="{{ f.pk }}:{{ f.pregnant|yesno:'1,0' }}">
+      <div class="mark-row"><label class="mark-check"><input type="checkbox" name="pregnant" value="{{ f.pk }}"{% if f.pregnant %} checked{% endif %}> {{ f.label }}{% if f.count > 1 %} <span class="muted">×{{ f.count }}</span>{% endif %} беременна</label>{% if f.mating_date %}<span class="muted small">ссажена {{ f.mating_date|date:"d.m.Y" }}</span>{% endif %}</div>
+      {% endfor %}
+    </div>
+    {% endif %}
+    <button class="btn">Сохранить отметки</button>
+  </form>
+</div>{% endif %}
+
+{% include "vivarium/_custom_alerts.html" with kind="cage" owner=cage %}
+{% include "vivarium/_notes.html" with kind="cage" owner=cage %}
+{% include "vivarium/_history.html" %}
+{% endblock %}

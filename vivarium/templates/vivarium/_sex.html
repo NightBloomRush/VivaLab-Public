@@ -1,0 +1,1 @@
+<span class="sex-text sex-{{ a.sex }}">{% if a.sex == "F" %}{% include "vivarium/_icon.html" with name="sex-F" %}{% elif a.sex == "M" %}{% include "vivarium/_icon.html" with name="sex-M" %}{% else %}{% include "vivarium/_icon.html" with name="help" %}{% endif %} <span{% if symbol_only %} class="sr-only"{% endif %}>{{ a.sex_name }}</span></span>

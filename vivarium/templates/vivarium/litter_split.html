@@ -1,0 +1,70 @@
+{% extends "vivarium/base.html" %}
+{% block title %}{% if recording_sex %}Указать пол{% else %}Рассадить{% endif %} {{ animal.label }}{% endblock %}
+{% block section_name %}{% if recording_sex %}Пол детёнышей{% else %}Рассадка{% endif %}{% endblock %}
+{% block content %}
+<a class="back-link" href="{{ animal.get_absolute_url }}">{% include "vivarium/_icon.html" with name="arrow" %} Карточка {{ animal.label }}</a>
+<div class="page-heading"><div><div class="eyebrow">{{ animal.strain }}{% if animal.cage %} · клетка {{ animal.cage }}{% endif %}</div>
+<h1>{% if recording_sex %}Указать пол{% elif is_litter %}Рассадить помёт{% else %}Разделить группу{% endif %} {{ animal.label }}{% if animal.count > 1 %} ×{{ animal.count }}{% endif %}</h1>
+<p class="muted">
+  {% if animal.count == 1 %}Укажите пол.
+  {% else %}
+    {% if animal.gfp == 'mixed' %}Укажите количество животных в отдельных строках GFP+ и GFP−.
+    {% elif recording_sex %}Укажите количество самок и самцов.
+    {% else %}Заполните строки для животных, которых хотите разделить.{% endif %}
+    Остальные останутся в исходной записи.
+  {% endif %}
+</p></div></div>
+
+{% if verdicts %}
+<ul class="verdicts">{% for v in verdicts %}<li class="verdict {{ v.level }}">{{ v.text }}</li>{% endfor %}</ul>
+{% endif %}
+
+<div class="panel">
+  <form method="post">
+    {% csrf_token %}
+    {{ formset.management_form }}
+    {% if formset.non_form_errors %}<ul class="errorlist">{% for e in formset.non_form_errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+    <p class="muted small" id="litter-cage-hint">Выберите один способ в каждой строке. {% if animal.cage %}Чтобы оставить группу на месте, сохраните «Текущая клетка» и пропустите номер новой.{% else %}Если клетка пока не нужна, пропустите оба варианта.{% endif %}</p>
+    <div class="table-wrap">
+    <table class="litter-table">
+      <tr>
+        {% if animal.count > 1 %}<th scope="col">Сколько {% include "vivarium/_required_star.html" %}</th>{% endif %}
+        <th scope="col">Пол {% include "vivarium/_required_star.html" %}</th>
+        <th scope="col">GFP {% include "vivarium/_required_star.html" %}</th>
+        <th scope="col">Номер</th>
+        <th scope="col">{% if recording_sex %}Клетка для группы{% else %}Куда рассадить{% endif %}</th>
+      </tr>
+      {% for f in formset %}
+      <tr>
+        {% if animal.count > 1 %}<td>{{ f.count }}{{ f.count.errors }}</td>{% endif %}
+        <td>{% if f.count.is_hidden %}{{ f.count }}{{ f.count.errors }}{% endif %}{{ f.sex }}{{ f.sex.errors }}</td>
+        <td>{{ f.gfp }}{{ f.gfp.errors }}</td>
+        <td>{{ f.label }}{{ f.label.errors }}</td>
+        <td>
+          <div class="litter-cage-choice" role="group" aria-label="Клетка для группы" aria-describedby="litter-cage-hint">
+            <div>{{ f.cage }}</div>
+            <span class="litter-cage-or">или</span>
+            <div>{{ f.new_cage }}</div>
+          </div>
+          {{ f.cage.errors }}{{ f.new_cage.errors }}{{ f.non_field_errors }}
+        </td>
+      </tr>
+      {% endfor %}
+    </table>
+    </div>
+    <p class="muted small" style="margin-top:12px">Если оставить номер пустым, сохранится «{{ animal.label }}».</p>
+    {% if confirm %}
+      <p><label>
+        <input type="checkbox" name="confirm"{% if risk_confirmation %} value="{{ risk_confirmation }}"{% endif %} required>
+        {% if risk_confirmation %}Понимаю риск драки и подтверждаю рассадку
+        {% elif recording_sex %}Предупреждения прочитаны, всё равно сохранить
+        {% else %}Предупреждения прочитаны, всё равно рассадить{% endif %}
+        {% include "vivarium/_required_star.html" %}
+      </label></p>
+    {% endif %}
+    <button class="btn">{% if risk_confirmation %}Подтвердить рассадку
+    {% elif recording_sex %}Сохранить пол{% else %}Рассадить{% endif %}</button>
+    <a class="btn secondary" href="{{ animal.get_absolute_url }}">Отмена</a>
+  </form>
+</div>
+{% endblock %}

@@ -1,0 +1,29 @@
+{# Плашка в шапке: режим работы и состояние облака. Без обращения к сети. #}
+<div class="sync-bar" data-cloud-banner-url="{% url 'disksync:status' %}?cloud=banner">
+  {% if sync.tables_error %}<a class="sync-pill warn" href="{% url 'disksync:status' %}">Таблицы Excel ждут обновления</a>{% endif %}
+  {% if sync.backup_check_failed %}<a class="sync-pill danger" href="{% url 'disksync:status' %}">{% include "vivarium/_icon.html" with name="alert" %}Резервная копия не прошла проверку</a>{% endif %}
+  {% if sync.conflict %}
+    <a class="sync-pill danger" href="{% url 'disksync:status' %}">{% include "vivarium/_icon.html" with name="alert" %}Конфликт версий – нужно решить</a>
+  {% elif sync.connection_timed_out %}
+    <a class="sync-pill warn" href="{% url 'disksync:status' %}">{% include "vivarium/_icon.html" with name="cloud" %}Подключение остановлено{% if sync.dirty %} · изменения на этом ПК{% endif %}</a>
+  {% elif sync.editing %}
+    {% if sync.finish_pending %}
+      <a class="sync-pill warn" href="{% url 'disksync:status' %}" title="{{ sync.push_error }}">{% include "vivarium/_icon.html" with name="cloud" %}Заканчиваем правку в облаке</a>
+    {% elif sync.offline_edit %}
+      <a class="sync-pill warn" href="{% url 'disksync:status' %}" title="{{ sync.push_error }}">{% include "vivarium/_icon.html" with name="cloud" %}{% if sync.online is False %}Правка без связи{% else %}Подключаем облако{% endif %} · изменения на этом ПК</a>
+    {% elif sync.dirty %}
+      <a class="sync-pill warn" href="{% url 'disksync:status' %}" title="{{ sync.push_error }}">{% include "vivarium/_icon.html" with name="cloud" %}Правка · не отправлено в облако</a>
+    {% else %}
+      <a class="sync-pill ok" href="{% url 'disksync:status' %}">{% include "vivarium/_icon.html" with name="cloud" %}Правка · сохранено в облаке</a>
+    {% endif %}
+    {% if can_edit and not sync.finish_pending %}<form method="post" action="{% url 'disksync:action' 'finish' %}" data-cloud-action>{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"><button class="btn small">Закончить правку</button></form>{% endif %}
+  {% elif sync.online is False %}
+    <a class="sync-pill warn" href="{% url 'disksync:status' %}" title="{{ sync.error }}">{% include "vivarium/_icon.html" with name="cloud" %}Нет связи с облаком · просмотр</a>
+    {% if can_edit %}<form method="post" action="{% url 'disksync:action' 'begin' %}" data-cloud-action>{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"><button class="btn small">Начать правку</button></form>{% endif %}
+  {% elif sync.other %}
+    <a class="sync-pill" href="{% url 'disksync:status' %}">{% include "vivarium/_icon.html" with name="cloud" %}Просмотр · правит {{ sync.other.label }}</a>
+  {% else %}
+    <a class="sync-pill" href="{% url 'disksync:status' %}">{% include "vivarium/_icon.html" with name="cloud" %}Просмотр{% if sync.remote_newer %} · в облаке новее{% endif %}</a>
+    {% if can_edit %}<form method="post" action="{% url 'disksync:action' 'begin' %}" data-cloud-action>{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"><button class="btn small">Начать правку</button></form>{% endif %}
+  {% endif %}
+</div>

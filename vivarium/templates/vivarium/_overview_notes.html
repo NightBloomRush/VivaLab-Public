@@ -1,0 +1,11 @@
+{% if notes %}
+<details class="overview-notes">
+  <summary>{{ title }} ({{ notes|length }})</summary>
+  {% for note in notes %}
+  <div class="overview-note">
+    <small>{{ note.created|date:"d.m.Y, H:i" }}{% if note.author %} · {{ note.author }}{% endif %}</small>
+    <div>{{ note.text|linebreaksbr }}</div>
+  </div>
+  {% endfor %}
+</details>
+{% endif %}

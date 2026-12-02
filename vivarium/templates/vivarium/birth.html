@@ -1,0 +1,19 @@
+{% extends "vivarium/base.html" %}
+{% block title %}Роды {{ mother.label }}{% endblock %}
+{% block section_name %}Роды{% endblock %}
+{% block content %}
+<a class="back-link" href="{% if mother.cage %}{{ mother.cage.get_absolute_url }}{% else %}{{ mother.get_absolute_url }}{% endif %}">{% include "vivarium/_icon.html" with name="arrow" %} {% if mother.cage %}Клетка {{ mother.cage }}{% else %}Карточка {{ mother.label }}{% endif %}</a>
+<div class="page-heading"><div><div class="eyebrow">{{ mother.strain }}</div><h1>Роды: {{ mother }}</h1>
+<p class="muted">Помёт появится в клетке {{ mother.cage|default:"матери" }} с матерью и отцом. Пол и GFP укажете при рассадке, через 4 недели клетка напомнит о ней.</p></div></div>
+<div class="panel form-panel">
+  <form method="post">
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    {% for field in form %}
+    <p{% if field.errors %} class="has-error"{% endif %}>{{ field.label_tag }} {{ field }}{% if field.help_text %}<br><span class="helptext">{{ field.help_text }}</span>{% endif %}{{ field.errors }}</p>
+    {% endfor %}
+    <button class="btn">Записать роды</button>
+    <a class="btn secondary" href="{% if mother.cage %}{{ mother.cage.get_absolute_url }}{% else %}{{ mother.get_absolute_url }}{% endif %}">Отмена</a>
+  </form>
+</div>
+{% endblock %}

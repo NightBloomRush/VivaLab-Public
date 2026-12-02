@@ -1,0 +1,20 @@
+{% if node.generation == 0 %}
+  <div class="pedigree-member pedigree-current">
+    <span class="pedigree-role">{{ node.role }}</span>
+    <strong>{{ node.a.label }}{% if node.a.count > 1 %} ×{{ node.a.count }}{% endif %}</strong>
+  </div>
+{% elif node.a %}
+  <a class="pedigree-member{% if node.a.pk in repeated %} pedigree-repeat{% endif %}" href="{{ node.a.get_absolute_url }}#pedigree">
+    {% if node.role %}<span class="pedigree-role">{{ node.role }}</span>{% endif %}
+    <strong>{{ node.a.label }}{% if node.a.count > 1 %} ×{{ node.a.count }}{% endif %}</strong>
+    {% if node.a.birth_date %}<time datetime="{{ node.a.birth_date|date:'Y-m-d' }}">{{ node.a.birth_date|date:"d.m.Y" }}</time>{% endif %}
+    {% if node.a.status == 'ancestor' %}<span class="pedigree-status">Только в родословной</span>{% endif %}
+    {% if node.a.status == 'archived' %}<span class="pedigree-status">В архиве</span>{% endif %}
+    {% if node.a.pk in repeated %}<span class="pedigree-repeat-label">Повторяется в родословной</span>{% endif %}
+  </a>
+{% else %}
+  <div class="pedigree-member pedigree-member-empty">
+    <span class="pedigree-role">{{ node.role }}</span>
+    <span class="pedigree-status">Нет данных</span>
+  </div>
+{% endif %}

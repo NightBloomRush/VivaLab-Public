@@ -1,0 +1,18 @@
+  <div class="pair-pedigree-diagrams">
+    {% for path in pedigree_paths %}
+    <div class="pair-pedigree-diagram">
+      <div class="pair-pedigree-ancestor">
+        {% include "vivarium/_pedigree_member.html" with node=path.ancestor only %}
+      </div>
+      <div class="pair-pedigree-branches">
+        {% for branch in path.branches %}
+        <ol class="pair-pedigree-branch" role="list" aria-label="Потомки">
+          {% for member in branch %}
+          <li>{% include "vivarium/_pedigree_member.html" with node=member only %}</li>
+          {% endfor %}
+        </ol>
+        {% endfor %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>

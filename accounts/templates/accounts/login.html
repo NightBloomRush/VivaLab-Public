@@ -1,0 +1,26 @@
+{% load static %}<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Вход – VivaLab</title>
+  <link rel="icon" href="{% static 'vivarium/v-mouse.svg' %}" type="image/svg+xml">
+  <link rel="stylesheet" href="{% static 'vivarium/style.css' %}">
+</head>
+<body class="login-page">
+{% include "vivarium/_icons.html" %}
+<main class="login-card panel">
+  <div class="brand">{% include "vivarium/_brand_mark.html" %}<span>VivaLab<small>Учёт животных</small></span></div>
+  <h1>Вход</h1>
+  {% if messages %}<ul class="alerts">{% for m in messages %}<li class="alert {% if m.tags == 'success' %}ok{% else %}warn{% endif %}">{{ m }}</li>{% endfor %}</ul>{% endif %}
+  <form method="post">
+    {% csrf_token %}
+    {% if form.non_field_errors %}<ul class="errorlist">{% for e in form.non_field_errors %}<li>Неверный логин или пароль, или доступ закрыт. Если забыли пароль, обратитесь к администратору.</li>{% endfor %}</ul>{% endif %}
+    <p><label for="id_username">Логин {% include "vivarium/_required_star.html" %}</label>{{ form.username }}</p>
+    <p>{{ form.password.label_tag }}{{ form.password }}</p>
+    <input type="hidden" name="next" value="{{ next }}">
+    <button class="btn">Войти</button>
+  </form>
+</main>
+</body>
+</html>

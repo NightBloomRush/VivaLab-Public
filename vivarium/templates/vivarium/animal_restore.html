@@ -1,0 +1,20 @@
+{% extends "vivarium/base.html" %}
+{% block title %}Вернуть из архива{% endblock %}
+{% block section_name %}Архив{% endblock %}
+{% block content %}
+<a class="back-link" href="{{ animal.get_absolute_url }}">{% include "vivarium/_icon.html" with name="arrow" %} Карточка {{ animal.label }}</a>
+<div class="page-heading"><div>
+  <h1>Вернуть из архива {{ animal }}</h1>
+  <p class="muted">Если выбытие оформили по ошибке, выберите клетку и верните запись в список живых животных.</p>
+</div></div>
+{% if verdicts %}<ul class="verdicts">{% for v in verdicts %}<li class="verdict {{ v.level }}">{{ v.text }}</li>{% endfor %}</ul>{% endif %}
+<div class="panel form-panel">
+  <form method="post">
+    {% csrf_token %}
+    <p>{{ form.cage.label_tag }} {{ form.cage }}{{ form.cage.errors }}</p>
+    {% if confirm %}<p><label><input type="checkbox" name="confirm" required> {{ form.confirm.label }} {% include "vivarium/_required_star.html" %}</label></p>{% endif %}
+    <button class="btn">Вернуть</button>
+    <a class="btn secondary" href="{{ animal.get_absolute_url }}">Отмена</a>
+  </form>
+</div>
+{% endblock %}

@@ -1,0 +1,17 @@
+{% extends "vivarium/base.html" %}
+{% block title %}{% if cage %}Клетка {{ cage }}: изменить{% else %}Новая клетка{% endif %}{% endblock %}
+{% block section_name %}{% if cage %}Клетка {{ cage }}{% else %}Новая клетка{% endif %}{% endblock %}
+{% block content %}
+<a class="back-link" href="{% if cage %}{{ cage.get_absolute_url }}{% else %}{% url 'cage_list' %}{% endif %}">{% include "vivarium/_icon.html" with name="arrow" %} {% if cage %}Клетка {{ cage }}{% else %}Все клетки{% endif %}</a>
+<div class="page-heading"><div><div class="eyebrow">{% if cage %}{{ cage.get_species_display }}{% else %}Клетки{% endif %}</div>
+<h1>{% if cage %}Изменить клетку {{ cage }}{% else %}Новая клетка{% endif %}</h1>
+<p class="muted">{% if cage %}Животные, отметки и заметки останутся в клетке.{% else %}Пустая клетка появится в списке, когда в неё посадят животных.{% endif %}</p></div></div>
+<div class="panel form-panel">
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button class="btn">{% if cage %}Сохранить{% else %}Добавить клетку{% endif %}</button>
+    <a class="btn secondary" href="{% if cage %}{{ cage.get_absolute_url }}{% else %}{% url 'cage_list' %}{% endif %}">Отмена</a>
+  </form>
+</div>
+{% endblock %}

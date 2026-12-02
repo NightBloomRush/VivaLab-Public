@@ -1,0 +1,22 @@
+{# Заметки о клетке или животном. Ожидает: notes, note_form, kind ('cage' | 'animal'), owner. #}
+<div class="panel notes-panel">
+  <h2>Заметки</h2>
+  {% if can_edit %}<form method="post" action="{% url 'note_add' kind owner.pk %}" class="note-form">
+    {% csrf_token %}
+    {{ note_form.text.label_tag }}
+    {{ note_form.text }}
+    <button class="btn">Добавить заметку</button>
+  </form>{% endif %}
+  <ul class="notes">
+    {% for n in notes %}
+    <li>
+      <div class="note-meta">{{ n.created|date:"j E Y, H:i" }}{% if n.author %} · {{ n.author }}{% endif %}
+        {% if can_edit %}<form method="post" action="{% url 'note_delete' n.pk %}" onsubmit="return confirm('Удалить заметку?')">{% csrf_token %}<button class="link-button" aria-label="Удалить заметку">удалить</button></form>{% endif %}
+      </div>
+      <div class="note-text">{{ n.text|linebreaksbr }}</div>
+    </li>
+    {% empty %}
+    <li class="muted small">Заметок пока нет.</li>
+    {% endfor %}
+  </ul>
+</div>

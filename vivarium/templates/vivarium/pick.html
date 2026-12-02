@@ -1,0 +1,55 @@
+{% extends "vivarium/base.html" %}
+{% block title %}Подбор животных{% endblock %}
+{% block section_name %}Подбор животных{% endblock %}
+{% block content %}
+<div class="page-heading"><div><div class="eyebrow">Для эксперимента</div><h1>Подбор животных</h1>
+<p class="muted">Кого можно взять: свободные животные нужной линии, пола и возраста, и в каких они клетках.</p>
+{% if experiment %}<p>Эксперимент <a href="{{ experiment.get_absolute_url }}"><b>{{ experiment }}</b></a>{% if group %} · группа «{{ group }}»{% endif %}</p>{% endif %}</div></div>
+
+<div class="panel form-panel">
+  <form method="get">
+    {% if experiment %}<input type="hidden" name="experiment" value="{{ experiment.pk }}">{% endif %}
+    {% if group %}<input type="hidden" name="group" value="{{ group }}">{% endif %}
+    {{ form.non_field_errors }}
+    <div class="form-grid pick-grid">
+      <p>{{ form.strain.label_tag }} {{ form.strain }}</p>
+      <p>{{ form.sex.label_tag }} {{ form.sex }}</p>
+      <p>{{ form.gfp.label_tag }} {{ form.gfp }}</p>
+      <p>{{ form.age_from.label_tag }} {{ form.age_from }}{{ form.age_from.errors }}</p>
+      <p>{{ form.age_to.label_tag }} {{ form.age_to }}{{ form.age_to.errors }}</p>
+      <p>{{ form.need.label_tag }} {{ form.need }}{{ form.need.errors }}</p>
+    </div>
+    <button class="btn">{% include "vivarium/_icon.html" with name="search" %} Найти</button>
+  </form>
+  <p class="muted small">В подбор попадают свободные животные. Поля фильтра можно оставить пустыми.</p>
+</div>
+
+{% if result %}
+<h2>
+  {% if result.total %}Подходят животных: {{ result.total }}, клеток: {{ result.cages|length }}{% else %}Никто не подходит{% endif %}
+  {% if result.need %}{% if result.missing %}<span class="badge danger">не хватает {{ result.missing }}</span>{% else %}<span class="badge gfp">хватает</span>{% endif %}{% endif %}
+</h2>
+{% if result.unsexed %}<p class="muted">Детёнышей, у которых пол ещё не записан: {{ result.unsexed }}. По остальным условиям они подходят. Рассадите помёт по полу, и они тоже попадут в список.</p>{% endif %}
+
+{% for c in result.cages %}
+<div class="panel pick-cage">
+  <h3><a href="{{ c.cage.get_absolute_url }}">Клетка {{ c.cage }}</a> <span class="muted small">{{ c.cage.get_species_display|lower }} · подходят {{ c.total }}</span></h3>
+  <div class="table-wrap">
+  <table>
+    <tr><th>Номер</th><th>Пол</th><th>Кол-во</th><th>Возраст</th><th>Линия</th>{% if can_edit %}<th></th>{% endif %}</tr>
+    {% for a in c.animals %}
+    <tr>
+      <td>{% include "vivarium/_animal_link.html" %} {% include "vivarium/_animal_badges.html" %}</td>
+      <td>{% include "vivarium/_sex.html" %}</td>
+      <td>{{ a.count }}</td>
+      <td>{{ a.age_display }}<div class="muted small">{{ a.birth_date|date:"d.m.Y"|default:"" }}</div></td>
+      <td>{{ a.strain }}</td>
+      {% if can_edit %}<td class="actions"><a href="{% url 'animal_experiment' a.pk %}{% if experiment %}?experiment={{ experiment.pk }}{% endif %}{% if group %}&amp;group={{ group|urlencode:"" }}{% endif %}">{% if group %}Добавить в группу{% else %}В эксперимент{% endif %}</a></td>{% endif %}
+    </tr>
+    {% endfor %}
+  </table>
+  </div>
+</div>
+{% endfor %}
+{% endif %}
+{% endblock %}

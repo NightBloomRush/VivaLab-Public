@@ -1,0 +1,23 @@
+{% extends "vivarium/base.html" %}
+{% block title %}История{% endblock %}
+{% block section_name %}История{% endblock %}
+{% block content %}
+<div class="page-heading"><div><div class="eyebrow">Кто и что менял</div><h1>История изменений</h1>
+<p class="muted">Все изменения, сделанные в программе, новые сверху. Показаны последние {{ limit }}; полная история – в «Реестре в Excel», лист «История».</p></div></div>
+<div class="table-wrap">
+<table class="history-table">
+  <tr><th>Когда</th><th>Кто</th><th>Действие</th><th>Что изменилось</th></tr>
+  {% for e in events %}
+  <tr>
+    <td class="nowrap">{{ e.created|date:"d.m.Y H:i" }}</td>
+    <td>{{ e.author|default:"–" }}</td>
+    <td>{{ e.action }}</td>
+    <td>{{ e.display_text }}
+      <div class="muted small">{% with animals=e.animals.all cages=e.cages.all %}{% for a in animals %}{% if not forloop.first %} · {% endif %}<a href="{{ a.get_absolute_url }}">{{ a.label }}</a>{% endfor %}{% if animals and cages %} · {% endif %}{% for c in cages %}{% if not forloop.first %} · {% endif %}<a href="{{ c.get_absolute_url }}">клетка {{ c }}</a>{% endfor %}{% endwith %}</div></td>
+  </tr>
+  {% empty %}
+  <tr><td colspan="4" class="muted">Изменений пока не было.</td></tr>
+  {% endfor %}
+</table>
+</div>
+{% endblock %}

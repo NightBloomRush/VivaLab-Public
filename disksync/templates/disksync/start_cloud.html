@@ -1,0 +1,21 @@
+{% extends "disksync/_start_base.html" %}
+{% block title %}Подключить Яндекс-диск{% endblock %}
+{% block extra_head %}{% if polling %}<meta http-equiv="refresh" content="2">{% endif %}{% endblock %}
+{% block content %}
+<h1>Настройка базы</h1>
+<p class="muted">Подключите Яндекс-диск для общей базы или начните работу на этом компьютере.</p>
+{% if connecting %}
+  <p role="status">Подключаем Яндекс-диск. Если там уже есть база, программа её скачает.</p>
+{% elif retry %}
+  <form method="post" action="{% url 'first_run_cloud' %}">{% csrf_token %}
+    <button class="btn" name="retry" value="1">Повторить подключение</button>
+  </form>
+{% else %}
+  {% url 'first_run_cloud' as connect_url %}
+  {% include "disksync/_connect_form.html" %}
+{% endif %}
+<form method="post" action="{% url 'first_run_local' %}" class="start-alt">{% csrf_token %}
+  <button class="btn secondary">Начать работу на этом ПК</button>
+</form>
+<p class="muted">Если коллеги уже работают с общей базой, дождитесь её загрузки.</p>
+{% endblock %}

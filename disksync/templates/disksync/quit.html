@@ -1,0 +1,7 @@
+{% extends "disksync/_start_base.html" %}
+{% block title %}Программа выключена{% endblock %}
+{% block content %}
+<h1>Программа выключена</h1>
+{% if note %}<p class="alert warn">{{ note }}</p>{% endif %}
+<p class="muted">Эту вкладку можно закрыть. Чтобы снова открыть программу, дважды щёлкните ярлык <b>VivaLab</b> на рабочем столе.</p>
+{% endblock %}

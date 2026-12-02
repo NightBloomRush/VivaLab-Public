@@ -1,0 +1,3 @@
+{% if mother %}<a href="{{ mother.get_absolute_url }}#pedigree">{{ mother.label }}</a>{% else %}–{% endif %}
+×
+{% if father %}<a href="{{ father.get_absolute_url }}#pedigree">{{ father.label }}</a>{% else %}–{% endif %}

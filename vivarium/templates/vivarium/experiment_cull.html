@@ -1,0 +1,17 @@
+{% extends "vivarium/base.html" %}
+{% block title %}Выведение: {{ experiment }}{% endblock %}
+{% block section_name %}Эксперимент {{ experiment }}{% endblock %}
+{% block content %}
+<a class="back-link" href="{{ experiment.get_absolute_url }}">{% include "vivarium/_icon.html" with name="arrow" %} {{ experiment }}</a>
+<div class="page-heading"><div><div class="eyebrow">Эксперимент {{ experiment }}</div>
+<h1>Вывести {% if group %}группу «{{ group }}»{% elif group == "" %}животных без группы{% else %}животных{% endif %}</h1>
+<p class="muted">Отмеченные записи уйдут в архив с причиной «выведено из эксперимента». Снимите галочку с тех, кого пока оставляете. Если выводите не всех из одной записи, используйте «Выбытие» у животного.</p></div></div>
+<div class="panel form-panel">
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button class="btn danger">Перенести в архив</button>
+    <a class="btn secondary" href="{{ experiment.get_absolute_url }}">Отмена</a>
+  </form>
+</div>
+{% endblock %}

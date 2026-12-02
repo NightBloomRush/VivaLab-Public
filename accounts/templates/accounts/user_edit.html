@@ -1,0 +1,27 @@
+{% extends "vivarium/base.html" %}
+{% block title %}{{ target.get_full_name|default:target.username }}{% endblock %}
+{% block section_name %}Пользователи{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'user_list' %}">{% include "vivarium/_icon.html" with name="arrow" %} Пользователи</a>
+<div class="page-heading"><div><div class="eyebrow">Логин {{ target.username }}</div><h1>{{ target.get_full_name|default:target.username }}</h1></div></div>
+<div class="panel form-panel">
+  <h2>Роль и доступ</h2>
+  <form method="post">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="save">
+    {{ form.as_p }}
+    <button class="btn">Сохранить</button>
+    <a class="btn secondary" href="{% url 'user_list' %}">Отмена</a>
+  </form>
+</div>
+<div class="panel form-panel">
+  <h2>Новый пароль</h2>
+  <p class="muted small">Если пользователь забыл пароль. Старый пароль знать не нужно.</p>
+  <form method="post">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="password">
+    {{ password_form.as_p }}
+    <button class="btn secondary">Задать пароль</button>
+  </form>
+</div>
+{% endblock %}

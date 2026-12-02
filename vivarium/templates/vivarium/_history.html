@@ -1,0 +1,17 @@
+{# История клетки или животного. Ожидает: events. #}
+<div class="panel history-panel">
+  <h2>История</h2>
+  {% if events %}
+  <ul class="notes events">
+    {% for e in events %}
+    <li>
+      <div class="note-meta">{{ e.created|date:"j E Y, H:i" }}{% if e.author %} · {{ e.author }}{% endif %} · <b>{{ e.action }}</b></div>
+      <div class="note-text">{{ e.display_text }}</div>
+    </li>
+    {% endfor %}
+  </ul>
+  <p class="muted small"><a href="{% url 'event_list' %}">Вся история →</a></p>
+  {% else %}
+  <p class="muted small">Изменений пока нет.</p>
+  {% endif %}
+</div>

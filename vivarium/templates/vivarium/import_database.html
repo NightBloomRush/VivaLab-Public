@@ -1,0 +1,15 @@
+{% extends "vivarium/base.html" %}
+{% block title %}Загрузить базу{% endblock %}
+{% block section_name %}Импорт{% endblock %}
+{% block content %}
+<div class="page-heading"><div><h1>Загрузить базу</h1>
+<p class="muted">Подходит файл базы VivaLab <b>.sqlite3</b> для текущей версии программы.</p></div></div>
+<div class="panel form-panel">
+  <p>Загрузка заменит записи вивария и их историю. Программа создаст резервную копию базы на этом компьютере. Учётные записи сохранятся.</p>
+  <form method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button class="btn">Загрузить и заменить реестр</button>
+  </form>
+</div>
+{% endblock %}

@@ -1,0 +1,23 @@
+{% extends "vivarium/base.html" %}
+{% block title %}{% if experiment %}{{ experiment }}{% else %}Новый эксперимент{% endif %}{% endblock %}
+{% block section_name %}Эксперименты{% endblock %}
+{% block content %}
+<a class="back-link" href="{% if experiment %}{{ experiment.get_absolute_url }}{% else %}{% url 'experiment_list' %}{% endif %}">{% include "vivarium/_icon.html" with name="arrow" %} {% if experiment %}{{ experiment }}{% else %}Все эксперименты{% endif %}</a>
+<div class="page-heading"><div><div class="eyebrow">Эксперимент</div>
+<h1>{% if experiment %}{{ experiment }}{% else %}Новый эксперимент{% endif %}</h1>
+<p class="muted">{% if experiment %}Когда эксперимент закончится, укажите дату окончания: он уйдёт в список законченных.{% else %}Сначала заведите эксперимент, потом возьмите в него животных.{% endif %}</p></div></div>
+<div class="panel form-panel">
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button class="btn">{% if experiment %}Сохранить{% else %}Добавить эксперимент{% endif %}</button>
+    <a class="btn secondary" href="{% if experiment %}{{ experiment.get_absolute_url }}{% else %}{% url 'experiment_list' %}{% endif %}">Отмена</a>
+  </form>
+</div>
+{% if experiment and not has_animals %}
+<div class="panel form-panel" style="margin-top:16px">
+  <p class="muted">В эксперименте нет животных, поэтому его можно удалить, если он заведён по ошибке.</p>
+  <form method="post" action="{% url 'experiment_delete' experiment.pk %}" onsubmit="return confirm('Удалить эксперимент {{ experiment|escapejs }}?')">{% csrf_token %}<button class="btn danger">Удалить эксперимент</button></form>
+</div>
+{% endif %}
+{% endblock %}

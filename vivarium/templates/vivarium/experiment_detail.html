@@ -1,0 +1,108 @@
+{% extends "vivarium/base.html" %}
+{% block title %}{{ experiment }}{% endblock %}
+{% block section_name %}Эксперимент {{ experiment }}{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'experiment_list' %}">{% include "vivarium/_icon.html" with name="arrow" %} Все эксперименты</a>
+<div class="page-heading"><div><div class="eyebrow">Эксперимент{% if experiment.finished %} · закончен{% endif %}</div>
+<h1>{{ experiment }} <span class="badge experiment">животных: {{ alive }}</span></h1>
+<p class="muted">{% if experiment.leader %}Ответственный: {{ experiment.leader }}. {% endif %}{% if experiment.start_date %}С {{ experiment.start_date|date:"d.m.Y" }}{% endif %}{% if experiment.end_date %} по {{ experiment.end_date|date:"d.m.Y" }}{% endif %}</p>
+{% if experiment.description %}<p>{{ experiment.description|linebreaksbr }}</p>{% endif %}</div>
+{% if can_edit %}<div class="actions">
+  {% if not experiment.finished %}<a class="btn" href="{% url 'animal_pick' %}?experiment={{ experiment.pk }}">Взять животных</a>
+  <a class="btn secondary" href="{% url 'experiment_add_transfer' experiment.pk %}">Запланировать перевод</a>{% endif %}
+  <a class="btn secondary" href="{% url 'experiment_edit' experiment.pk %}">Изменить</a>
+</div>{% endif %}</div>
+
+{% if transfer_plans %}
+<h2>Запланированы к переводу</h2>
+<div class="table-wrap">
+  <table>
+    <tr><th>Когда</th><th>Из какой записи</th><th>Клетка</th><th>Осталось перевести</th>{% if can_edit %}<th></th>{% endif %}</tr>
+    {% for plan in transfer_plans %}
+    <tr>
+      <td>{{ plan.planned_date|date:"d.m.Y" }}</td>
+      <td><a href="{{ plan.animal.get_absolute_url }}">{{ plan.animal }}</a></td>
+      <td>{% if plan.animal.cage %}<a href="{{ plan.animal.cage.get_absolute_url }}">{{ plan.animal.cage }}</a>{% else %}–{% endif %}</td>
+      <td>{{ plan.count }}{% if plan.available_count < plan.count %}<div class="muted small">Доступно сейчас: {{ plan.available_count }}</div>{% endif %}</td>
+      {% if can_edit %}<td>
+        <div class="actions">
+          {% if plan.available_count and not experiment.finished %}<a class="btn small" href="{% url 'experiment_confirm_transfer' plan.pk %}">Перевести</a>{% endif %}
+          <form method="post" action="{% url 'experiment_cancel_transfer' plan.pk %}">
+            {% csrf_token %}<button class="btn small secondary">Отменить план</button>
+          </form>
+        </div>
+      </td>{% endif %}
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+{% endif %}
+
+{% for g in groups %}
+<div class="panel exp-group">
+  <div class="group-heading">
+  <h2>{% if g.name %}Группа «{{ g.name }}»{% else %}Без группы{% endif %} <span class="muted small">животных: {{ g.total }} · клетки: {{ g.cages|join:", "|default:"–" }}</span>
+    {% for d in g.cull_dates %}<span class="badge experiment">вывести {{ d|date:"d.m.Y" }}</span>{% endfor %}</h2>
+  {% if can_edit and g.name and not experiment.finished %}
+    <a class="btn secondary" href="{% url 'animal_pick' %}?experiment={{ experiment.pk }}&amp;group={{ g.name|urlencode:"" }}">Добавить в группу</a>
+  {% endif %}
+  </div>
+  {% if g.cull_dates|length > 1 or g.cull_dates and g.unplanned %}<p class="muted small">У записей группы разные плановые даты. Общая дата ниже поставит одну на всех.</p>{% endif %}
+  <div class="table-wrap">
+  <table>
+    <tr><th>Номер</th><th>Пол</th><th>Кол-во</th><th>Ушная метка</th><th>Клетка</th><th>Возраст</th><th>Линия</th><th>В эксперименте с</th><th>Вывести по плану</th>{% if can_edit %}<th></th>{% endif %}</tr>
+    {% for a in g.animals %}
+    <tr>
+      <td>{% include "vivarium/_animal_link.html" %} {% include "vivarium/_animal_badges.html" %}</td>
+      <td>{% include "vivarium/_sex.html" %}</td>
+      <td>{{ a.count }}</td>
+      <td>{{ a.ear_mark|default:"–" }}</td>
+      <td>{% if a.cage %}<a href="{{ a.cage.get_absolute_url }}">{{ a.cage }}</a>{% else %}–{% endif %}</td>
+      <td>{{ a.age_display }}</td>
+      <td>{{ a.strain }}</td>
+      <td>{{ a.experiment_date|date:"d.m.Y"|default:"–" }}</td>
+      <td>{{ a.cull_date|date:"d.m.Y"|default:"–" }}</td>
+      {% if can_edit %}<td><div class="actions">
+        <a class="btn small secondary" href="{% url 'animal_experiment' a.pk %}?from=experiment">Изменить группу</a>
+        <a class="btn small secondary" href="{% url 'animal_remove' a.pk %}">Выбытие</a>
+      </div></td>{% endif %}
+    </tr>
+    {% endfor %}
+  </table>
+  </div>
+  {% if can_edit %}<div class="actions group-actions">
+    <form method="post" action="{% url 'experiment_plan' experiment.pk %}" class="inline-form">
+      {% csrf_token %}{{ g.plan_form.group }}
+      <label>Вывести группу по плану {{ g.plan_form.cull_date }}</label>
+      <button class="btn small secondary">Сохранить дату</button>
+    </form>
+    <a class="btn small secondary" href="{% url 'experiment_cull' experiment.pk %}?group={{ g.name|urlencode }}">Вывести группу</a>
+  </div>{% endif %}
+</div>
+{% empty %}
+<div class="panel"><p class="muted">Живых животных в эксперименте нет.{% if can_edit and not experiment.finished %} Нажмите «Взять животных», чтобы подобрать свободных.{% endif %}</p></div>
+{% endfor %}
+
+{% if archived %}
+<h2>Выведены и выбыли</h2>
+<div class="table-wrap">
+<table>
+  <tr><th>Номер</th><th>Пол</th><th>Кол-во</th><th>Группа</th><th>Ушная метка</th><th>Дата</th><th>Причина</th></tr>
+  {% for a in archived %}
+  <tr>
+    <td>{% include "vivarium/_animal_link.html" %}</td>
+    <td>{% include "vivarium/_sex.html" %}</td>
+    <td>{{ a.count }}</td>
+    <td>{{ a.exp_group|default:"–" }}</td>
+    <td>{{ a.ear_mark|default:"–" }}</td>
+    <td>{{ a.death_date|date:"d.m.Y" }}</td>
+    <td>{{ a.get_death_cause_display }}{% if a.death_note %}<div class="muted small">{{ a.death_note }}</div>{% endif %}</td>
+  </tr>
+  {% endfor %}
+</table>
+</div>
+{% endif %}
+
+{% include "vivarium/_notes.html" with kind="experiment" owner=experiment %}
+{% include "vivarium/_history.html" %}
+{% endblock %}

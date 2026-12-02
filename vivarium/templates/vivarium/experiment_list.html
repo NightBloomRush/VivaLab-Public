@@ -1,0 +1,20 @@
+{% extends "vivarium/base.html" %}
+{% block title %}Эксперименты{% endblock %}
+{% block section_name %}Эксперименты{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><div class="eyebrow">Отдельно от линии</div><h1>Эксперименты</h1>
+  <p class="muted">Сейчас в экспериментах животных: <b>{{ in_experiments }}</b>, на линии: <b>{{ on_line }}</b>.</p></div>
+  {% if can_edit %}<div class="actions"><a class="btn" href="{% url 'experiment_create' %}">Новый эксперимент</a></div>{% endif %}
+</div>
+
+<h2>Идут сейчас</h2>
+{% include "vivarium/_experiment_table.html" with rows=current empty="Текущих экспериментов нет." %}
+
+{% if finished %}
+<h2>Закончены</h2>
+{% include "vivarium/_experiment_table.html" with rows=finished empty="" %}
+{% endif %}
+
+<p class="muted small">Как взять животных в эксперимент: найдите свободных на странице <a href="{% url 'animal_pick' %}">«Подбор животных»</a> или откройте животное и нажмите «В эксперимент». Подробнее – в <a href="{% url 'help' %}#experiments">справке</a>.</p>
+{% endblock %}

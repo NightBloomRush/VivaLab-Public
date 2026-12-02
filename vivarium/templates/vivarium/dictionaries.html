@@ -1,0 +1,29 @@
+{% extends "vivarium/base.html" %}
+{% block title %}Справочники{% endblock %}
+{% block section_name %}Справочники{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><div class="eyebrow">Для администратора</div><h1>Справочники</h1>
+  <p class="muted">Добавляйте и редактируйте линии, которые можно выбрать в карточках животных.</p></div>
+  <div class="actions"><a class="btn" href="{% url 'strain_create' %}">Добавить линию</a></div>
+</div>
+
+<h2>Линии</h2>
+{% for s in sections %}
+<h3>{{ s.title }}</h3>
+<div class="table-wrap">
+<table>
+  <tr><th>Линия</th><th>Записей животных</th><th></th></tr>
+  {% for strain in s.strains %}
+  <tr>
+    <td><b>{{ strain.name }}</b></td>
+    <td>{{ strain.n }}</td>
+    <td class="actions"><a href="{% url 'strain_edit' strain.pk %}">изменить</a></td>
+  </tr>
+  {% empty %}
+  <tr><td colspan="3" class="muted">Линий пока нет. <a href="{% url 'strain_create' %}?species={{ s.species }}">Добавить</a></td></tr>
+  {% endfor %}
+</table>
+</div>
+{% endfor %}
+{% endblock %}

@@ -1,0 +1,8 @@
+<li class="pedigree-node{% if node.generation == 1 %}{% if branch_index == 1 %} pedigree-maternal{% else %} pedigree-paternal{% endif %}{% endif %}">
+  {% include "vivarium/_pedigree_member.html" %}
+  {% if node.parents %}
+    <ul class="pedigree-family" role="list"{% if node.generation == 1 %} aria-label="{% if branch_index == 1 %}По матери{% else %}По отцу{% endif %}"{% elif node.generation == 2 %} data-pedigree-older{% endif %}>
+      {% for parent in node.parents %}{% include "vivarium/_tree.html" with node=parent branch_index=forloop.counter %}{% endfor %}
+    </ul>
+  {% endif %}
+</li>

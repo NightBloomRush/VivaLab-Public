@@ -1,0 +1,16 @@
+{% extends "vivarium/base.html" %}
+{% block title %}Новый пользователь{% endblock %}
+{% block section_name %}Пользователи{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'user_list' %}">{% include "vivarium/_icon.html" with name="arrow" %} Пользователи</a>
+<div class="page-heading"><div><div class="eyebrow">Доступ</div><h1>Новый пользователь</h1>
+<p class="muted">Логин и пароль сообщите человеку сами. Сменить пароль потом может он сам или администратор.</p></div></div>
+<div class="panel form-panel">
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button class="btn">Добавить</button>
+    <a class="btn secondary" href="{% url 'user_list' %}">Отмена</a>
+  </form>
+</div>
+{% endblock %}

@@ -1,0 +1,15 @@
+{% load static %}
+{% if species == 'rat' or species == 'mouse' %}
+<span class="animal-avatar{% if large %} animal-avatar-large{% endif %}{% if not compact %} animal-avatar-profile{% endif %}{% if gfp == 'pos' %} animal-avatar-gfp{% endif %}">
+  {% if species == 'rat' %}<img src="{% static 'vivarium/avatars/rat.png' %}" alt="Крыса">
+  {% else %}<img src="{% static 'vivarium/avatars/mouse.png' %}" alt="Мышь">{% endif %}
+  {% include "vivarium/_animal_hat.html" with hat=hat hat_label=hat_label only %}
+  {% if not compact %}
+    <span class="animal-avatar-sex sex-{{ sex }}" aria-hidden="true">
+      {% if sex == 'M' %}{% include "vivarium/_icon.html" with name="sex-M" %}
+      {% elif sex == 'F' %}{% include "vivarium/_icon.html" with name="sex-F" %}
+      {% else %}{% include "vivarium/_icon.html" with name="help" %}{% endif %}
+    </span>
+  {% endif %}
+</span>
+{% endif %}

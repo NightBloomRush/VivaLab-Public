@@ -1,0 +1,13 @@
+{% extends "vivarium/base.html" %}
+{% block title %}Сохранение пока недоступно{% endblock %}
+{% block content %}
+<div class="panel form-panel">
+  <h1>Сохранение пока недоступно</h1>
+  <p>{{ reason }}</p>
+  <p>Вернитесь к форме кнопкой браузера «Назад».</p>
+  <div class="actions">
+    <a href="{% url 'disksync:status' %}">Открыть «Облако»</a>
+    <a href="{% url 'disksync:status' %}#edit-lock">Что такое блокировка?</a>
+  </div>
+</div>
+{% endblock %}

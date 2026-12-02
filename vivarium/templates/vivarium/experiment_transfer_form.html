@@ -1,0 +1,16 @@
+{% extends "vivarium/base.html" %}
+{% block title %}Запланировать перевод{% endblock %}
+{% block section_name %}Эксперимент {{ experiment }}{% endblock %}
+{% block content %}
+<a class="back-link" href="{{ experiment.get_absolute_url }}">{% include "vivarium/_icon.html" with name="arrow" %} Эксперимент {{ experiment }}</a>
+<div class="page-heading"><div><h1>Запланировать перевод</h1>
+<p class="muted">Животные перейдут в эксперимент, когда вы подтвердите перевод.</p></div></div>
+<div class="panel form-panel">
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button class="btn">Сохранить план</button>
+    <a class="btn secondary" href="{{ experiment.get_absolute_url }}">Отмена</a>
+  </form>
+</div>
+{% endblock %}

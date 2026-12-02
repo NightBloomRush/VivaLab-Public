@@ -1,0 +1,25 @@
+{% extends "vivarium/base.html" %}
+{% block title %}Пользователи{% endblock %}
+{% block section_name %}Пользователи{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><div class="eyebrow">Доступ</div><h1>Пользователи</h1>
+  <p class="muted">{% for label, hint in hints %}<b>{{ label }}</b> – {{ hint }}{% if not forloop.last %}; {% endif %}{% endfor %}.</p></div>
+  <div class="actions"><a class="btn" href="{% url 'user_create' %}">Добавить пользователя</a></div>
+</div>
+<div class="table-wrap">
+<table>
+  <tr><th>Имя</th><th>Логин</th><th>Роль</th><th>Доступ</th><th></th></tr>
+  {% for r in rows %}
+  <tr{% if not r.user.is_active %} class="muted"{% endif %}>
+    <td>{{ r.user.get_full_name|default:"–" }}</td>
+    <td>{{ r.user.username }}</td>
+    <td>{{ r.role }}</td>
+    <td>{% if r.user.is_active %}открыт{% else %}закрыт{% endif %}</td>
+    <td class="actions"><a href="{% url 'user_edit' r.user.pk %}">изменить</a></td>
+  </tr>
+  {% endfor %}
+</table>
+</div>
+<p class="muted small">Пользователи хранятся в общей базе, поэтому изменения видны на всех ПК после синхронизации. Ушедшим закрывайте доступ, а не удаляйте: их заметки останутся подписанными.</p>
+{% endblock %}

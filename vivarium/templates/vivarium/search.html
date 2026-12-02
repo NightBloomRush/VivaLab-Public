@@ -1,0 +1,62 @@
+{% extends "vivarium/base.html" %}
+{% block title %}Поиск{% endblock %}
+{% block section_name %}Поиск{% endblock %}
+{% block content %}
+<div class="page-heading"><div><div class="eyebrow">Весь реестр</div><h1>Поиск</h1>
+<p class="muted">Введите номер животного или клетки либо слово из заметки, комментария или записи о выбытии.</p></div></div>
+
+<form method="get" class="panel form-panel search-page-form">
+  <label class="search-field">{% include "vivarium/_icon.html" with name="search" %}<input type="search" name="q" value="{{ query }}" placeholder="Номер клетки, животного или слово" aria-label="Что искать" required autofocus>{% include "vivarium/_required_star.html" %}</label>
+  <button class="btn">Найти</button>
+</form>
+
+{% if result.query %}
+{% if result.empty %}
+<p class="muted">Ничего не нашлось по запросу «{{ result.query }}».</p>
+{% endif %}
+
+{% if result.animals %}
+<h2>Животные <span class="section-count">{{ result.animals|length }}</span></h2>
+<p class="muted small">Один номер в разное время носили разные животные: смотрите на дату рождения и где животное сейчас.</p>
+<div class="table-wrap">
+<table>
+  <tr><th>Номер</th><th>Пол</th><th>Кол-во</th><th>Дата рождения</th><th>Линия</th><th>Где</th><th>Родители</th></tr>
+  {% for a in result.animals %}
+  <tr>
+    <td>{% include "vivarium/_animal_link.html" %} {% include "vivarium/_animal_badges.html" %}</td>
+    <td>{% include "vivarium/_sex.html" %}</td>
+    <td>{{ a.count }}</td>
+    <td>{{ a.birth_date|date:"d.m.Y"|default:"–" }}</td>
+    <td>{{ a.strain }}</td>
+    <td>{% if a.status == 'alive' %}{% if a.cage %}<a href="{{ a.cage.get_absolute_url }}">клетка {{ a.cage }}</a>{% else %}без клетки{% endif %}{% if a.experiment %}<div class="muted small">{{ a.experiment_display }}</div>{% endif %}
+        {% elif a.status == 'archived' %}<span class="badge neutral">архив</span> <span class="muted small">{{ a.death_date|date:"d.m.Y" }} {{ a.get_death_cause_display }}</span>{% if a.death_note %}<div class="muted small">{{ a.death_note }}</div>{% endif %}
+        {% else %}<span class="badge neutral">только в родословной</span>{% endif %}</td>
+    <td>{% if a.mother %}<a href="{{ a.mother.get_absolute_url }}">{{ a.mother.label }}</a>{% else %}–{% endif %} × {% if a.father %}<a href="{{ a.father.get_absolute_url }}">{{ a.father.label }}</a>{% else %}–{% endif %}</td>
+  </tr>
+  {% endfor %}
+</table>
+</div>
+{% endif %}
+
+{% if result.cages %}
+<h2>Клетки <span class="section-count">{{ result.cages|length }}</span></h2>
+<div class="panel ancestor-list">{% for c in result.cages %}<a class="ancestor-link" href="{{ c.get_absolute_url }}">{{ c.label }} <span class="muted small">{{ c.get_species_display|lower }}</span></a>{% endfor %}</div>
+{% endif %}
+
+{% if result.notes %}
+<h2>Заметки <span class="section-count">{{ result.notes|length }}</span></h2>
+<div class="table-wrap">
+<table>
+  <tr><th>Когда</th><th>Где</th><th>Заметка</th></tr>
+  {% for n in result.notes %}
+  <tr>
+    <td class="nowrap">{{ n.created|date:"d.m.Y" }}<div class="muted small">{{ n.author }}</div></td>
+    <td>{% if n.cage %}<a href="{{ n.cage.get_absolute_url }}">клетка {{ n.cage }}</a>{% else %}<a href="{{ n.animal.get_absolute_url }}">{{ n.animal.label }}</a>{% endif %}</td>
+    <td>{{ n.text|linebreaksbr }}</td>
+  </tr>
+  {% endfor %}
+</table>
+</div>
+{% endif %}
+{% endif %}
+{% endblock %}

@@ -1,0 +1,20 @@
+<div class="table-wrap" data-cage-layout="table" hidden>
+  <table class="cage-table" aria-label="Клетки – {{ s.title|lower }}">
+    <thead><tr><th scope="col">Клетка</th><th scope="col">Животные</th><th scope="col" class="cage-table-total">Всего</th><th scope="col">Состояние и заметки</th></tr></thead>
+    <tbody>
+      {% for c in s.cages %}
+      <tr data-cage-row="{{ c.cage.pk }}" class="{% if c.alert_level %}alert-{{ c.alert_level }}{% endif %}{% if c.cage.highlight %} hl-{{ c.cage.highlight }}{% endif %}"{% if can_edit %} data-destination="{{ c.cage.pk }}" data-species="{{ c.cage.species }}"{% endif %}>
+        <th scope="row"><a href="{{ c.cage.get_absolute_url }}">{{ c.cage.label }}</a></th>
+        <td>{% include "vivarium/_cage_animals.html" with link_animals=True %}</td>
+        <td class="cage-table-total">{{ c.total }}</td>
+        <td>
+          <div class="cage-status">{% include "vivarium/_cage_status.html" %}{% include "vivarium/_cage_alert_badges.html" %}</div>
+          {% for e in c.experiments %}<div class="exp-name">{{ e }}</div>{% endfor %}
+          {% if c.cage.highlight_note %}<div class="hl-note hl-{{ c.cage.highlight }}">{{ c.cage.highlight_note }}</div>{% endif %}
+          {% with last=c.notes|first %}{% if last %}<div class="cage-note">{{ last.text|truncatechars:70 }}</div>{% endif %}{% endwith %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

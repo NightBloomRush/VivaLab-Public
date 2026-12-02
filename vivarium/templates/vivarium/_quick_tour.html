@@ -1,0 +1,22 @@
+<div class="tour-spotlight" data-tour-spotlight hidden></div>
+<section class="tour-tip" data-tour-tip data-target="{% if quick_tour.number == 2 and can_edit and not total_animals %}[data-tour-create-cage]{% else %}{{ quick_tour.target }}{% endif %}" tabindex="-1" aria-labelledby="tour-title">
+  <div class="tour-tip-head">
+    <p class="muted small">Быстрый обзор · шаг {{ quick_tour.number }} из {{ quick_tour.total }}</p>
+    <a href="{{ quick_tour.close }}" class="tour-close" data-tour-dismiss aria-label="Закрыть обзор" title="Закрыть обзор">×</a>
+  </div>
+  <h2 id="tour-title">
+    {% if quick_tour.number == 2 and not can_edit %}Как устроен перенос{% else %}{{ quick_tour.title }}{% endif %}
+  </h2>
+  {% if quick_tour.number == 2 and not can_edit %}
+    <p>Перемещать животных между клетками могут администраторы и исследователи.</p>
+  {% elif quick_tour.number == 2 and not total_animals %}
+    <p>Сначала добавьте клетку и животное. После этого у животного появится значок с точками для переноса.</p>
+  {% elif quick_tour.number == 5 and not animals %}
+    <p>Когда в реестре появятся животные, нажмите на номер записи, чтобы открыть карточку с родословной.</p>
+  {% else %}<p>{{ quick_tour.description }}</p>{% endif %}
+  <div class="tour-actions">
+    {% if quick_tour.previous %}<a class="btn small secondary" href="{{ quick_tour.previous }}">Назад</a>{% endif %}
+    {% if quick_tour.next %}<a class="btn small" href="{{ quick_tour.next }}">Далее</a>
+    {% else %}<a class="btn small" href="{{ quick_tour.close }}" data-tour-dismiss>Готово</a>{% endif %}
+  </div>
+</section>
