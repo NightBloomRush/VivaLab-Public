@@ -14,6 +14,7 @@
   {% elif quick_tour.number == 5 and not animals %}
     <p>Когда в реестре появятся животные, нажмите на номер записи, чтобы открыть карточку с родословной.</p>
   {% else %}<p>{{ quick_tour.description }}</p>{% endif %}
+  {% if quick_tour.number == 4 and can_download_database %}<p>Кнопка «Скачать копию базы» сохраняет файл с данными этого ПК даже без связи.</p>{% endif %}
   <div class="tour-actions">
     {% if quick_tour.previous %}<a class="btn small secondary" href="{{ quick_tour.previous }}">Назад</a>{% endif %}
     {% if quick_tour.next %}<a class="btn small" href="{{ quick_tour.next }}">Далее</a>

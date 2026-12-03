@@ -10,6 +10,19 @@
   {% include "disksync/_lock_explanation.html" %}
 </details>
 
+{% if can_download_database %}
+<div class="panel" id="manual-backup">
+  <h2>Копия базы вручную</h2>
+  <a class="btn secondary" href="{% url 'disksync:download_database' %}">Скачать копию базы</a>
+  {% if manual_backup_folder %}
+  <p>Загрузите скачанный файл на Яндекс Диск лаборатории в <code>{{ manual_backup_folder }}</code>. Если папки <code>backups</code> ещё нет, создайте её. Оставьте рабочий файл <code>vivalab.sqlite3</code> на месте.</p>
+  <p class="muted">При следующем запуске VivaLab откроет рабочую базу этого ПК. Загруженный файл останется резервной копией. Когда связь вернётся, программа сверит рабочую и общую базы. Если подключение было остановлено, нажмите «Повторить подключение».</p>
+  {% else %}
+  <p>Файл содержит реестр и учётные записи. Храните его в закрытой папке.</p>
+  {% endif %}
+</div>
+{% endif %}
+
 {% if sync %}
 <div data-cloud-details data-url="?cloud=details{% if next %}&amp;next={{ next|urlencode }}{% endif %}">
   {% if load_cloud_details %}

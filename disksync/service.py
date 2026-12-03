@@ -1551,16 +1551,25 @@ def connect_local_base(token, user):
     service.ensure_started()
 
 
-def _service_config():
-    from django.conf import settings
+def local_database_path():
+    """Путь к файлу рабочей базы SQLite, в том числе при выключенной синхронизации."""
     from django.db import connection
-
-    from .config import load_config
 
     name = connection.settings_dict["NAME"]
     if connection.vendor != "sqlite" or connection.creation.is_in_memory_db(name):
         return None
-    return load_config(settings.VIVALAB_CONFIG_FILE, name, settings.VIVALAB_LOCAL_DIR)
+    return Path(name)
+
+
+def _service_config():
+    from django.conf import settings
+
+    from .config import load_config
+
+    path = local_database_path()
+    if path is None:
+        return None
+    return load_config(settings.VIVALAB_CONFIG_FILE, path, settings.VIVALAB_LOCAL_DIR)
 
 
 def _build_service():

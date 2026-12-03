@@ -1,19 +1,27 @@
 import os
+import sqlite3
 import threading
+from datetime import datetime
+from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from uuid import uuid4
 
 from django.conf import settings
 from django.contrib import messages
-from django.http import HttpResponse, JsonResponse
+from django.http import FileResponse, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_POST, require_safe
 
-from accounts.roles import admin_required, display_name, editor_required
+from accounts.roles import admin_required, display_name, editor_required, is_admin
 from vivarium.views import nav_context
 
 from .config import authorize_url, client_id, extract_token
-from .service import SyncError, connect_local_base, get_service
+from .service import (
+    BACKUP_DIR, SyncError, backup_name, connect_local_base, get_service, local_database_path, local_writes, sqlite_copy,
+)
 from .yadisk import DiskError
 
 
@@ -32,6 +40,12 @@ def status(request):
     context = {"next": _next_url(request, ""), "cloud_banner_only": cloud == "banner"}
     if not fragment:
         context.update(nav_context())
+        path = local_database_path() if is_admin(request.user) else None
+        context["can_download_database"] = path is not None and path.is_file()
+        if context["can_download_database"] and service is not None:
+            root, _, folder = service.config.remote_dir.partition(":/")
+            app_folder = "Приложения/VivaLab" if root == "app" else ""
+            context["manual_backup_folder"] = "/".join(filter(None, (app_folder, folder.strip("/"), BACKUP_DIR)))
     if cloud != "banner" and (service is None or service.remote.auth_failed):
         context["yandex_url"] = authorize_url(client_id(settings.VIVALAB_CONFIG_FILE))
         context["reconnect"] = service is not None
@@ -53,6 +67,27 @@ def status(request):
             context["load_cloud_details"] = True
     template = "disksync/_status_fragment.html" if fragment else "disksync/status.html"
     return render(request, template, context)
+
+
+@never_cache
+@require_safe
+@admin_required
+def download_database(request):
+    path = local_database_path()
+    if path is None or not path.is_file():
+        messages.error(request, "На этом ПК нет файла базы для скачивания.")
+        return redirect("disksync:status")
+    filename = backup_name(datetime.now(), f"manual-{uuid4().hex[:8]}")
+    try:
+        with TemporaryDirectory() as directory:
+            snapshot = Path(directory) / filename
+            with local_writes:
+                sqlite_copy(path, snapshot)
+            data = snapshot.read_bytes()
+    except (OSError, sqlite3.Error):
+        messages.error(request, "Не удалось создать копию базы на этом ПК.")
+        return redirect("disksync:status")
+    return FileResponse(BytesIO(data), as_attachment=True, filename=filename, content_type="application/octet-stream")
 
 
 @require_POST
