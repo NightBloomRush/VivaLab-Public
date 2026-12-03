@@ -36,6 +36,7 @@ import sqlite3
 import threading
 import time
 import uuid
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -44,6 +45,17 @@ from .yadisk import DiskAuthError, DiskConflict, DiskError, DiskNotFound, DiskUn
 
 log = logging.getLogger(__name__)
 local_writes = threading.RLock()  # сохранение в интерфейсе и замена базы не должны пересекаться
+
+
+@contextmanager
+def timed_cloud_step(label):
+    started = time.monotonic()
+    try:
+        yield
+    finally:
+        elapsed = time.monotonic() - started
+        if elapsed >= 5:
+            log.warning("Облако, %s: %.1f с", label, elapsed)
 
 REMOTE_DB = "vivalab.sqlite3"
 LOCK_DIR = "lock"
@@ -492,10 +504,13 @@ class SyncService:
         except (DiskNotFound, ValueError):
             pass
 
-    def read_lock(self):
+    def read_lock(self, *, verify_session=None):
         """Кто держит блокировку; None — никто."""
         lock = self._read_lock_record(LOCK_FILE)
         if lock is not None:
+            # Свежая запись владельца уже подтверждает право этой сессии на запись.
+            if lock.session == verify_session and not lock.is_stale(self.clock()):
+                return lock
             signal = self._read_lock_record(self._heartbeat_path(lock.session))
             if signal is not None and signal.session == lock.session:
                 lock.heartbeat = max(lock.heartbeat, signal.heartbeat)
@@ -684,7 +699,7 @@ class SyncService:
 
     def _ensure_lock_is_ours(self):
         s = self.state()
-        lock = self.read_lock()
+        lock = self.read_lock(verify_session=s.lock_session)
         if lock is not None and lock.session == s.lock_session:
             if not lock.is_stale(self.clock()):
                 return lock
@@ -831,6 +846,7 @@ class SyncService:
                 return True
         return False
 
+    @timed_cloud_step("получение блокировки и сверка базы")
     def _go_online(self):
         """Взять блокировку и сверить облачную базу с исходной версией этого ПК."""
         with local_writes:
@@ -919,6 +935,7 @@ class SyncService:
             self.sleep(1 + attempt)
         raise DiskUnavailable("Яндекс-диск не подтвердил, что база загружена. Программа повторит отправку.")
 
+    @timed_cloud_step("подготовка и отправка базы с подтверждением")
     def _push(self):
         s = self.state()
         if not s.holds_lock:
@@ -942,8 +959,10 @@ class SyncService:
         else:
             self._ensure_lock_is_ours()
         self._set(pending_sha256=digest)
-        self.disk.upload(self.rpath(REMOTE_DB), data, overwrite=info is not None)
-        uploaded = self._confirmed_upload(digest)
+        with timed_cloud_step("загрузка файла базы"):
+            self.disk.upload(self.rpath(REMOTE_DB), data, overwrite=info is not None)
+        with timed_cloud_step("подтверждение контрольной суммы"):
+            uploaded = self._confirmed_upload(digest)
 
         def pushed(st):
             st.base_sha256 = digest
@@ -983,6 +1002,8 @@ class SyncService:
                 if expires > now:
                     s.next_push_at = min(s.next_push_at, expires)
             s.push_error = text or str(error)
+            log.warning("Облако, попытка %d: %s. Повтор через %.0f с",
+                        s.push_failures, type(error).__name__, max(0, s.next_push_at - now))
 
         self._modify(failed)
         if isinstance(error, (DiskUnavailable, DiskAuthError)):
@@ -1095,6 +1116,7 @@ class SyncService:
             return []
         return sorted((p for p in folder.iterdir() if backup_time(p.name)), key=lambda p: p.name, reverse=True)
 
+    @timed_cloud_step("создание облачной резервной копии")
     def cloud_backup(self, tag=""):
         self.disk.mkdir(self.rpath(BACKUP_DIR))
         moment = datetime.fromtimestamp(self.clock())
@@ -1208,6 +1230,7 @@ class SyncService:
 
     # --- таблицы для телефона и для чтения без программы ---
 
+    @timed_cloud_step("выгрузка таблиц Excel")
     def upload_tables(self, *, retry=False):
         try:
             with local_writes:
@@ -1300,7 +1323,7 @@ class SyncService:
         except (OSError, sqlite3.Error):
             log.exception("Не удалось сделать ежедневную копию")
         s = self.state()
-        cloud_allowed = not (s.offline_edit or s.finish_pending or self.connection_timed_out(s))
+        cloud_allowed = not (s.offline_edit or s.dirty or s.finish_pending or self.connection_timed_out(s))
         check_cloud = cloud_allowed and now >= s.backup_check_due
         check_local = now >= s.local_backup_check_due
         if check_cloud or check_local:
@@ -1342,6 +1365,7 @@ class SyncService:
                     except DiskError as e:
                         self._push_failed(e)
                 s = self.state()
+                now = self.clock()  # подключение к Диску могло занять дольше задержки отправки
                 upload_due = s.push_requested or now - s.last_change >= PUSH_DELAY
                 if s.holds_lock and s.dirty and upload_due and not s.finish_pending and now >= s.next_push_at:
                     try:
