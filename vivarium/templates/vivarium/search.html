@@ -20,7 +20,7 @@
 <p class="muted small">Один номер в разное время носили разные животные: смотрите на дату рождения и где животное сейчас.</p>
 <div class="table-wrap">
 <table>
-  <tr><th>Номер</th><th>Пол</th><th>Кол-во</th><th>Дата рождения</th><th>Линия</th><th>Где</th><th>Родители</th></tr>
+  <tr><th>Номер животного</th><th>Пол</th><th>Кол-во</th><th>Дата рождения</th><th>Линия</th><th>Где</th><th>Родители</th></tr>
   {% for a in result.animals %}
   <tr>
     <td>{% include "vivarium/_animal_link.html" %} {% include "vivarium/_animal_badges.html" %}</td>

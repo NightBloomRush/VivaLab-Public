@@ -1,7 +1,7 @@
 """История изменений: кто, когда и что сделал. Пишется из страниц правки, читается на карточках и на странице «История».
 
-Записываем то, что человек сделал в программе. Правка в стандартной админке и импорт по строкам сюда не попадают:
-импорт оставляет одну запись «Реестр загружен из Excel».
+Рабочие формы и правка заметок и ручных замечаний в администрировании вызывают record().
+Загрузка базы добавляет одну запись «Импорт».
 """
 
 from datetime import date
@@ -14,6 +14,7 @@ from accounts.roles import display_name
 from .models import Event
 
 EMPTY = "–"
+TEMPORARY_MOVE_ACTION = "Временно без клетки"
 
 
 def record(request, action, text, animals=(), cages=(), experiments=()):
@@ -33,6 +34,11 @@ def value_display(field, value):
     """Значение поля формы так, как его поймёт человек: название вместо кода, дата по-русски."""
     if value in (None, "", []):
         return EMPTY
+    if isinstance(field, forms.ModelMultipleChoiceField):
+        items = list(value)
+        if items and not isinstance(items[0], models.Model):
+            items = field.queryset.filter(pk__in=items)
+        return ", ".join(map(str, items)) or EMPTY
     if isinstance(field, forms.ModelChoiceField):
         if not isinstance(value, models.Model):
             value = field.queryset.filter(pk=value).first() or value

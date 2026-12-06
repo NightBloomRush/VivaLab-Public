@@ -1,0 +1,1 @@
+{{ a.label }} <span class="sex-{{ a.sex }}" role="img" aria-label="{{ a.sex_name }}">{{ a.get_sex_display }}</span>{% if a.count > 1 %} ×{{ a.count }}{% endif %}{% if a.birth_date %} ({{ a.birth_date|date:"d.m.Y" }}){% endif %}

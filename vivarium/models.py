@@ -4,13 +4,41 @@ from datetime import date
 
 from django.core.validators import MinValueValidator
 from django.db import models
+from django.db.models.functions import Lower
 from django.utils import timezone
+from django.utils.functional import cached_property
 from django.urls import reverse
 
 
 class Species(models.TextChoices):
     RAT = "rat", "Крысы"
     MOUSE = "mouse", "Мыши"
+
+
+class HousingRisk(models.TextChoices):
+    MIXED_SPECIES = "mixed_species", "Крысы и мыши в одной клетке"
+    OTHER_MALES = "other_males", "Самцы из разных клеток вместе"
+    MALES_WITH_FEMALES = "males_with_females", "Несколько самцов с самками"
+    GFP_PAIR = "gfp_pair", "Пара GFP+ × GFP+"
+
+
+class HousingRiskPermission(models.Model):
+    risk = models.CharField(max_length=20, choices=HousingRisk.choices, primary_key=True)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(risk__in=HousingRisk.values), name="valid_housing_risk")]
+
+    @classmethod
+    def allowed(cls):
+        return set(cls.objects.values_list("risk", flat=True))
+
+
+class BreedingCagePrefix(models.Model):
+    species = models.CharField("вид", max_length=10, choices=Species.choices, primary_key=True)
+    prefix = models.CharField("начало номера", max_length=30, blank=True)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(species__in=Species.values), name="valid_breeding_prefix_species")]
 
 
 class Highlight(models.TextChoices):
@@ -23,28 +51,154 @@ class Highlight(models.TextChoices):
     GRAY = "gray", "серый"
 
 
+class TraitPolicy(models.TextChoices):
+    ALLOW = "allow", "Разрешить"
+    CONFIRM = "confirm", "Разрешить с усиленным подтверждением"
+    BLOCK = "block", "Запретить"
+
+
+class Trait(models.Model):
+    class BirthPolicy(models.TextChoices):
+        UNKNOWN = "unknown", "Оставлять признак не определённым"
+        PARENTS = "parents", "Учитывать отметки родителей"
+        LINE = "line", "Учитывать отметки и выбирать линию по признаку"
+
+    name = models.CharField("Название", max_length=40)
+    pairing = models.CharField("Скрещивание (+ × +)", max_length=7, choices=TraitPolicy.choices, default=TraitPolicy.ALLOW)
+    housing = models.CharField("Подсадка (+ × +)", max_length=7, choices=TraitPolicy.choices, default=TraitPolicy.ALLOW)
+    opposite_sex_only = models.BooleanField("Только для животных разного пола", default=False)
+    show_negative = models.BooleanField("Показывать −", default=False)
+    birth_policy = models.CharField("При записи родов", max_length=7, choices=BirthPolicy.choices, default=BirthPolicy.UNKNOWN)
+    legacy_gfp = models.BooleanField(default=False, editable=False)
+
+    class Meta:
+        ordering = ["name", "pk"]
+        constraints = [
+            models.UniqueConstraint(Lower("name"), name="trait_name_unique"),
+            models.UniqueConstraint(fields=["legacy_gfp"], condition=models.Q(legacy_gfp=True), name="one_legacy_gfp_trait"),
+            models.CheckConstraint(
+                condition=models.Q(pairing__in=TraitPolicy.values, housing__in=TraitPolicy.values), name="valid_trait_policies",
+            ),
+            models.CheckConstraint(condition=models.Q(birth_policy__in=["unknown", "parents", "line"]), name="valid_trait_birth_policy"),
+        ]
+
+    def __str__(self):
+        return self.name
+
+    def strains(self):
+        return Strain.objects.filter(models.Q(trait_1=self) | models.Q(trait_2=self))
+
+    @property
+    def field_name(self):
+        return "gfp" if self.legacy_gfp else f"trait_{self.pk}"
+
+    def value_choices(self):
+        return [
+            (Animal.Gfp.POSITIVE, f"{self.name}+"), (Animal.Gfp.NEGATIVE, f"{self.name}−"),
+            (Animal.Gfp.UNKNOWN, "Не определён"), (Animal.Gfp.MIXED, "Смешанная группа"),
+        ]
+
+
+@dataclass
+class TraitMark:
+    trait: Trait
+    value: str
+    note: str = ""
+
+    @property
+    def name(self):
+        return self.trait.name
+
+    @property
+    def display(self):
+        if self.value == Animal.Gfp.POSITIVE:
+            return f"{self.name}+"
+        if self.value == Animal.Gfp.NEGATIVE:
+            return f"{self.name}−"
+        return f"{self.name} · {dict(self.trait.value_choices())[self.value].lower()}"
+
+
 class Strain(models.Model):
     """Линия — запись справочника. Её добавляют и правят на странице «Справочники» (администратор)."""
 
+    BREEDING_CHOICES = ((False, "С любыми линиями своего вида"), (True, "Только с выбранными"))
+
     name = models.CharField("название", max_length=100, unique=True)
     species = models.CharField("вид", max_length=10, choices=Species.choices)
+    cage_capacity = models.PositiveSmallIntegerField(
+        "Сколько животных помещается в клетке", null=True, blank=True, validators=[MinValueValidator(1)],
+        help_text="При превышении программа предупредит. Для общей клетки действует самый низкий предел её линий. Пустое поле – без ограничения для этой линии.",
+    )
+    trait_1 = models.ForeignKey(Trait, verbose_name="Первый признак", null=True, blank=True, on_delete=models.PROTECT, related_name="first_strains")
+    trait_2 = models.ForeignKey(Trait, verbose_name="Второй признак", null=True, blank=True, on_delete=models.PROTECT, related_name="second_strains")
+    breeding_restricted = models.BooleanField("С какими линиями можно скрещивать", choices=BREEDING_CHOICES, default=False)
+    breeding_lines = models.ManyToManyField("self", verbose_name="Другие линии", symmetrical=False, blank=True, related_name="breeding_sources")
 
     class Meta:
         verbose_name = "линия"
         verbose_name_plural = "линии"
         ordering = ["species", "name"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(trait_1__isnull=True) | models.Q(trait_2__isnull=True) | ~models.Q(trait_1=models.F("trait_2")),
+                name="strain_distinct_traits",
+            ),
+            models.CheckConstraint(condition=models.Q(cage_capacity__gte=1), name="strain_cage_capacity_positive"),
+        ]
 
     def __str__(self):
         return self.name
 
+    def traits(self):
+        return [trait for trait in (self.trait_1, self.trait_2) if trait is not None]
 
-def is_breeding_label(label):
-    """Клетка для размножения узнаётся по номеру: «Б1», «Б2»… (русская «Б»), у крыс и у мышей.
+    def allows_breeding_with(self, other):
+        return self == other or not self.breeding_restricted or other in self.breeding_lines.all()
 
-    Клетки крыс вида «G1+E1» из старого реестра клетками размножения не считаются: 17.11 решили
-    перевести и крыс на «Б». Импорт оставляет на них замечание «переименуйте».
-    """
-    return label.strip()[:1] in ("Б", "б")
+
+class NotificationParameter(models.Model):
+    class Key(models.TextChoices):
+        AGE = "months", "Возраст"
+        WEANING_DAY = "weaning_day", "Возраст рассадки"
+        WEANING_NOTICE = "weaning_notice", "За сколько дней напомнить"
+        WEANING_AFTER = "weaning_after", "Показывать после срока"
+        SEPARATION_DAY = "separation_day", "Отсадить на день после ссаживания"
+        SEPARATION_NOTICE = "separation_notice", "За сколько дней напомнить об отсадке"
+        NO_LITTER_DAY = "no_litter_day", "Нет помёта на день после ссаживания"
+        CULL_NOTICE = "cull_notice", "За сколько дней напомнить"
+        INBREEDING = "inbreeding", "Инбридинг от"
+
+    key = models.CharField(max_length=20, choices=Key.choices)
+    strain = models.ForeignKey(Strain, on_delete=models.CASCADE, null=True, blank=True)
+    species = models.CharField(max_length=10, choices=Species.choices, null=True, blank=True)
+    value = models.PositiveSmallIntegerField()  # для инбридинга – сотые доли процента
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(strain__isnull=True, species__isnull=False, species__in=Species.values)
+                    | models.Q(strain__isnull=False, species__isnull=True)
+                ),
+                name="notification_parameter_has_one_scope",
+            ),
+            models.UniqueConstraint(fields=["key", "strain"], name="notification_parameter_per_strain"),
+            models.UniqueConstraint(fields=["key", "species"], name="notification_parameter_per_species"),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(value__lte=32767) & (
+                        models.Q(key__in=["weaning_notice", "weaning_after", "separation_notice", "cull_notice"])
+                        | models.Q(key__in=["months", "weaning_day", "separation_day", "no_litter_day"], value__gte=1)
+                        | models.Q(key="inbreeding", value__range=(1, 10000))
+                    )
+                ),
+                name="notification_parameter_valid_value",
+            ),
+        ]
+
+
+def is_breeding_label(label, prefix):
+    return bool(prefix) and label.strip().casefold().startswith(prefix.casefold())
 
 
 @dataclass(frozen=True)
@@ -79,7 +233,7 @@ class HealthMarks(models.Model):
 
 class Cage(HealthMarks):
     class Breeding(models.TextChoices):
-        AUTO = "auto", "по номеру: да, если начинается с «Б»"
+        AUTO = "auto", "по номеру"
         YES = "yes", "да, всегда"
         NO = "no", "нет, никогда"
 
@@ -87,7 +241,7 @@ class Cage(HealthMarks):
     species = models.CharField("вид", max_length=10, choices=Species.choices)
     breeding = models.CharField(
         "клетка для размножения", max_length=4, choices=Breeding.choices, default=Breeding.AUTO,
-        help_text="Обычно достаточно назвать клетку на «Б». Выбирайте «да» или «нет», только если номер менять нельзя.",
+        help_text="В режиме «по номеру» используется начало номера из справочника для этого вида.",
     )
     highlight = models.CharField("выделить цветом", max_length=10, choices=Highlight.choices, default="", blank=True)
     highlight_note = models.CharField("выделение: зачем", max_length=200, blank=True)
@@ -106,14 +260,19 @@ class Cage(HealthMarks):
     def get_absolute_url(self):
         return reverse("cage_detail", args=[self.pk])
 
+    @cached_property
+    def breeding_prefix(self):
+        from .cage_prefixes import breeding_prefix
+
+        return breeding_prefix(self.species)
+
     @property
     def is_breeding(self):
-        """Клетка для размножения: по «Б» в номере, если руками не выбрано «да» или «нет»."""
         if self.breeding == self.Breeding.YES:
             return True
         if self.breeding == self.Breeding.NO:
             return False
-        return is_breeding_label(self.label)
+        return is_breeding_label(self.label, self.breeding_prefix)
 
     def alive_animals(self):
         return self.animals.filter(status=Animal.Status.ALIVE)
@@ -156,8 +315,24 @@ def experiment_key(name):
     return "".join(str(name or "").split()).casefold()
 
 
+class AnimalSource(models.Model):
+    name = models.CharField("название", max_length=100)
+
+    class Meta:
+        verbose_name = "источник животных"
+        verbose_name_plural = "источники животных"
+        ordering = [Lower("name"), "pk"]
+        constraints = [models.UniqueConstraint(Lower("name"), name="animal_source_name_unique")]
+
+    def __str__(self):
+        return self.name
+
+
 class Animal(HealthMarks):
     """Одно животное или группа однополых животных из одного помёта."""
+
+    # ID исходной записи при первом разделении. Сохраняется и после её удаления.
+    litter_id = models.PositiveBigIntegerField(null=True, editable=False, db_index=True)
 
     class Sex(models.TextChoices):
         FEMALE = "F", "♀"
@@ -179,6 +354,7 @@ class Animal(HealthMarks):
         BEANIE = "beanie", "Шапка с помпоном"
         TOP_HAT = "top-hat", "Цилиндр"
         CROWN = "crown", "Корона"
+        SANTA = "santa", "Новогодняя шапка"
 
     class Status(models.TextChoices):
         ALIVE = "alive", "в виварии"
@@ -194,13 +370,14 @@ class Animal(HealthMarks):
         UNKNOWN = "unknown", "причина неизвестна"
         OTHER = "other", "другое"
 
-    label = models.CharField("номер", max_length=30)
+    label = models.CharField("номер животного", max_length=30)
     sex = models.CharField("пол", max_length=1, choices=Sex.choices, default=Sex.UNKNOWN)
     count = models.PositiveSmallIntegerField("кол-во", default=1, validators=[MinValueValidator(1)])
     birth_date = models.DateField("дата рождения", null=True, blank=True)
     strain = models.ForeignKey(Strain, verbose_name="линия", on_delete=models.PROTECT, related_name="animals")
     gfp = models.CharField("GFP", max_length=10, choices=Gfp.choices, default=Gfp.NA)
     gfp_note = models.CharField("GFP: уточнение", max_length=100, blank=True)
+    trait_values = models.JSONField(default=dict, blank=True, editable=False)
 
     mother = models.ForeignKey(
         "self", verbose_name="мать", null=True, blank=True, on_delete=models.SET_NULL, related_name="children_as_mother"
@@ -208,7 +385,10 @@ class Animal(HealthMarks):
     father = models.ForeignKey(
         "self", verbose_name="отец", null=True, blank=True, on_delete=models.SET_NULL, related_name="children_as_father"
     )
-    origin = models.CharField("происхождение", max_length=100, blank=True, help_text="питомник или лаборатория-поставщик")
+    source = models.CharField(
+        "источник", max_length=100, blank=True,
+        help_text="Введите свой источник или выберите подсказку.",
+    )
     pedigree_raw = models.CharField("родословная (как в таблице)", max_length=200, blank=True)
 
     cage = models.ForeignKey(
@@ -222,9 +402,10 @@ class Animal(HealthMarks):
     experiment_date = models.DateField("в эксперименте с", null=True, blank=True)
     cull_date = models.DateField(
         "вывести по плану", null=True, blank=True,
-        help_text="Необязательно. За 3 дня программа напомнит, в этот день клетка станет красной.",
+        help_text="Необязательно. Программа напомнит о сроке. В этот день клетка станет красной.",
     )
     mating_date = models.DateField("дата ссаживания", null=True, blank=True)
+    mating_date_review_at = models.DateTimeField(null=True, blank=True, editable=False)
     pregnant = models.BooleanField("беременная", default=False)
     comment = models.TextField("комментарий", blank=True)
     highlight = models.CharField("выделить цветом", max_length=10, choices=Highlight.choices, default="", blank=True)
@@ -258,6 +439,36 @@ class Animal(HealthMarks):
 
     def gfp_display(self):
         return "–" if self.gfp == self.Gfp.NA else self.get_gfp_display()
+
+    def recorded_trait_value(self, trait):
+        return self.gfp if trait.legacy_gfp else self.trait_values.get(trait.field_name, self.Gfp.UNKNOWN)
+
+    def store_trait_value(self, trait, value):
+        if trait.legacy_gfp:
+            self.gfp = value
+            return "gfp"
+        self.trait_values = {**self.trait_values, trait.field_name: value}
+        return "trait_values"
+
+    def trait_mark(self, trait):
+        value = self.recorded_trait_value(trait)
+        return TraitMark(trait, self.Gfp.UNKNOWN if value == self.Gfp.NA else value, self.gfp_note if trait.legacy_gfp else "")
+
+    def trait_marks(self):
+        traits = self.strain.traits() if self.strain_id else []
+        if not traits and (self.gfp != self.Gfp.NA or self.gfp_note) and not Trait.objects.filter(legacy_gfp=True).exists():
+            # Старые записи, созданные напрямую через ORM. При обновлении базы GFP назначается линии.
+            traits = [Trait(name="GFP", legacy_gfp=True, pairing=TraitPolicy.BLOCK)]
+        return [self.trait_mark(trait) for trait in traits]
+
+    def visible_trait_marks(self):
+        return [mark for mark in self.trait_marks() if mark.value != self.Gfp.NEGATIVE or mark.trait.show_negative]
+
+    def trait_text(self):
+        return "; ".join(f"{mark.display} ({mark.note})" if mark.note else mark.display for mark in self.trait_marks())
+
+    def positive_trait(self):
+        return any(mark.value == self.Gfp.POSITIVE for mark in self.trait_marks())
 
     @property
     def species(self):
@@ -301,14 +512,14 @@ class Animal(HealthMarks):
         return Animal.objects.filter(models.Q(mother=self) | models.Q(father=self))
 
     def siblings(self):
-        if not self.mother_id and not self.father_id:
-            return Animal.objects.none()
-        q = Animal.objects.exclude(pk=self.pk)
+        by_parents = models.Q()
         if self.mother_id:
-            q = q.filter(mother_id=self.mother_id)
+            by_parents &= models.Q(mother_id=self.mother_id)
         if self.father_id:
-            q = q.filter(father_id=self.father_id)
-        return q
+            by_parents &= models.Q(father_id=self.father_id)
+        if self.litter_id:
+            by_parents |= models.Q(litter_id=self.litter_id)
+        return Animal.objects.exclude(pk=self.pk).filter(by_parents) if by_parents else Animal.objects.none()
 
     def experiment_display(self):
         """«Эксперимент 1 · Контроль» или пустая строка, если животное на линии."""
@@ -328,6 +539,9 @@ class TransferPlan(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["experiment", "animal", "planned_date"], name="one_transfer_plan_per_date"),
         ]
+
+    def __str__(self):
+        return f"{self.animal} → {self.experiment}"
 
     @property
     def available_count(self):
@@ -367,6 +581,9 @@ class CustomAlert(models.Model):
                 name="custom_alert_dates_in_order",
             ),
         ]
+
+    def __str__(self):
+        return self.text
 
     def get_absolute_url(self):
         kind, owner_id = ("cage", self.cage_id) if self.cage_id else ("animal", self.animal_id)

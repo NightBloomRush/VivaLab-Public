@@ -4,13 +4,15 @@
     <div>{{ al.text|linebreaksbr }}</div>
     {% if al.custom_alert %}<div class="small">Срочная дата {{ al.custom_alert.urgent_on|date:'d.m.Y' }}</div>{% endif %}
     <div class="alert-links">
-      {% if al.cage %}<a href="{{ al.cage.get_absolute_url }}">Клетка {{ al.cage.label }}</a>{% endif %}
+      {% if al.cage and not hide_cage_link %}<a href="{{ al.cage.get_absolute_url }}">Клетка {{ al.cage.label }}</a>{% endif %}
       {% if al.animal %}<a href="{{ al.animal.get_absolute_url }}">Запись {{ al.animal.label }}</a>{% endif %}
       {% if al.experiment %}<a href="{{ al.experiment.get_absolute_url }}">{{ al.experiment.name }}</a>{% endif %}
       {% if can_edit and al.custom_alert %}<a href="{{ al.custom_alert.get_absolute_url }}">Изменить или снять</a>{% endif %}
       {% if can_edit and al.animal %}
         {% if al.category == 'Отсадка' %}<a href="{% url 'animal_split' al.animal.pk %}">Рассадить помёт</a>
-        {% elif al.category == 'Пол не указан' %}<a href="{% url 'animal_split' al.animal.pk %}">Указать пол</a>{% endif %}
+        {% elif al.category == 'Пол не указан' %}<a href="{% url 'animal_split' al.animal.pk %}">Указать пол</a>
+        {% elif al.category == 'Без клетки' %}<a href="{% url 'animal_move' al.animal.pk %}" aria-label="Поместить {{ al.animal.label }} в клетку">Поместить в клетку</a>
+        {% elif al.category == 'Дата ссаживания' %}<a href="{% url 'animal_edit' al.animal.pk %}#id_mating_date">{% if al.animal.mating_date %}Проверить дату ссаживания{% else %}Указать дату ссаживания{% endif %}</a>{% endif %}
       {% endif %}
     </div>
   </div>

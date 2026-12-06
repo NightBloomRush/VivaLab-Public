@@ -6,11 +6,13 @@
   <meta name="theme-color" content="#f5f7f8">
   <title>{% block title %}Виварий{% endblock %} – VivaLab</title>
   <link rel="icon" href="{% static 'vivarium/v-mouse.svg' %}" type="image/svg+xml">
-  <link rel="stylesheet" href="{% static 'vivarium/style.css' %}?v=7">
+  <link rel="stylesheet" href="{% static 'vivarium/style.css' %}?v=21">
   {% block extra_head %}{% endblock %}
-  <script src="{% static 'vivarium/cages.js' %}" defer></script>
-  <script src="{% static 'vivarium/cage-drag.js' %}" defer></script>
-  <script src="{% static 'vivarium/searchable-select.js' %}?v=2" defer></script>
+  <script src="{% static 'vivarium/cages.js' %}?v=2" defer></script>
+  <script src="{% static 'vivarium/cage-drag.js' %}?v=3" defer></script>
+  <script src="{% static 'vivarium/searchable-select.js' %}?v=5" defer></script>
+  <script src="{% static 'vivarium/cage-picker.js' %}?v=2" defer></script>
+  {% if recent_pages_key %}<script src="{% static 'vivarium/recent-pages.js' %}" defer></script>{% endif %}
   {% if quick_tour %}<script src="{% static 'vivarium/quick-tour.js' %}" defer></script>{% endif %}
   {% if sync %}<script src="{% static 'vivarium/cloud.js' %}?v=2" defer></script>{% endif %}
 </head>
@@ -23,7 +25,7 @@
     <span>VivaLab<small>Учёт животных</small></span>
   </a>
   <form class="global-search" method="get" action="{% url 'search' %}" role="search">
-    <label class="search-field">{% include "vivarium/_icon.html" with name="search" %}<input type="search" name="q" value="{% if request.resolver_match.url_name == 'search' %}{{ request.GET.q }}{% endif %}" placeholder="Номер или слово" aria-label="Поиск по реестру" required>{% include "vivarium/_required_star.html" %}</label>
+    <label class="search-field">{% include "vivarium/_icon.html" with name="search" %}<input type="search" name="q" value="{% if request.resolver_match.url_name == 'search' %}{{ request.GET.q }}{% endif %}" placeholder="№ клетки, № животного или слово" aria-label="Номер клетки, номер животного или слово" required>{% include "vivarium/_required_star.html" %}</label>
   </form>
   <div class="nav-caption">Рабочее пространство</div>
   <nav aria-label="Основная навигация">
@@ -41,13 +43,13 @@
     {% if is_admin %}<a href="{% url 'import_database' %}"{% if u == 'import_database' or u == 'import_issues' %} class="active" aria-current="page"{% endif %}>{% include "vivarium/_icon.html" with name="file" %}<span>Импорт</span></a>{% endif %}
     <a href="{% url 'disksync:status' %}"{% if request.resolver_match.app_name == 'disksync' %} class="active" aria-current="page"{% endif %}>{% include "vivarium/_icon.html" with name="cloud" %}<span>Облако</span></a>
     <a href="{% url 'help' %}"{% if u == 'help' %} class="active" aria-current="page"{% endif %}>{% include "vivarium/_icon.html" with name="help" %}<span>Справка</span></a>
-    {% if is_admin %}<a href="{% url 'dictionaries' %}"{% if u == 'dictionaries' or u == 'strain_create' or u == 'strain_edit' %} class="active" aria-current="page"{% endif %}>{% include "vivarium/_icon.html" with name="list" %}<span>Справочники</span></a>{% endif %}
+    {% if is_admin %}<a href="{% url 'dictionaries' %}"{% if u == 'dictionaries' or u == 'notification_settings' or u == 'housing_settings' or u == 'strain_create' or u == 'strain_edit' %} class="active" aria-current="page"{% endif %}>{% include "vivarium/_icon.html" with name="list" %}<span>Справочники</span></a>{% endif %}
     {% if is_admin %}<a href="{% url 'user_list' %}"{% if u == 'user_list' or u == 'user_create' or u == 'user_edit' %} class="active" aria-current="page"{% endif %}>{% include "vivarium/_icon.html" with name="settings" %}<span>Пользователи</span></a>{% endif %}
     {% endwith %}
-    {% if user.is_staff %}<a class="mobile-admin" href="{% url 'admin:index' %}">{% include "vivarium/_icon.html" with name="settings" %}<span>Администрирование</span></a>{% endif %}
+    {% if is_admin or user.is_staff %}<a class="mobile-admin{% if request.resolver_match.view_name == 'admin:index' %} active{% endif %}" href="{% url 'admin:index' %}"{% if request.resolver_match.view_name == 'admin:index' %} aria-current="page"{% endif %}>{% include "vivarium/_icon.html" with name="settings" %}<span>Администрирование</span></a>{% endif %}
   </nav>
   <div class="sidebar-bottom">
-    {% if user.is_staff %}<a class="admin-link" href="{% url 'admin:index' %}">{% include "vivarium/_icon.html" with name="settings" %} Администрирование {% include "vivarium/_icon.html" with name="arrow" %}</a>{% endif %}
+    {% if is_admin or user.is_staff %}<a class="admin-link" href="{% url 'admin:index' %}"{% if request.resolver_match.view_name == 'admin:index' %} aria-current="page"{% endif %}>{% include "vivarium/_icon.html" with name="settings" %} Администрирование {% include "vivarium/_icon.html" with name="arrow" %}</a>{% endif %}
     {% if can_quit and user.is_authenticated %}<form method="post" action="{% url 'quit' %}">{% csrf_token %}<button class="quit-button" title="Программа закроется. Снова запустить – ярлыком VivaLab на рабочем столе">{% include "vivarium/_icon.html" with name="power" %} Выключить программу</button></form>{% endif %}
     <div class="workspace-label"><span class="status-dot"></span> Лабораторный учёт<small>Животные и родословные</small></div>
   </div>
@@ -73,6 +75,7 @@
     {% block content %}{% endblock %}
   </main>
 </div>
+{% block recent_pages %}{% if recent_pages_key %}{% include "vivarium/_recent_pages.html" %}{% endif %}{% endblock %}
 {% if quick_tour %}{% include "vivarium/_quick_tour.html" %}{% endif %}
 </body>
 </html>

@@ -17,14 +17,18 @@ from django.utils import timezone
 from disksync.service import backup_name, sqlite_copy
 
 from .models import (
-    Animal, Cage, CustomAlert, Event, Experiment, ImportIssue, LEGACY_SPREADSHEET_SOURCES, Note, RegistrySnapshot, Strain,
-    TransferPlan,
+    Animal, AnimalSource, BreedingCagePrefix, Cage, CustomAlert, Event, Experiment, HousingRiskPermission, ImportIssue, LEGACY_SPREADSHEET_SOURCES,
+    Note, NotificationParameter, RegistrySnapshot, Strain, Trait, TransferPlan,
 )
 
-REGISTRY_MODELS = (Strain, Cage, Experiment, Animal, TransferPlan, CustomAlert, Note, RegistrySnapshot, ImportIssue, Event)
+REGISTRY_MODELS = (
+    Trait, Strain, Strain.breeding_lines.through, NotificationParameter, HousingRiskPermission, BreedingCagePrefix, AnimalSource, Cage, Experiment, Animal,
+    TransferPlan, CustomAlert, Note, RegistrySnapshot, ImportIssue, Event,
+)
 REGISTRY_TABLES = tuple(model for model in REGISTRY_MODELS if model is not RegistrySnapshot) + (
     Event.animals.through, Event.cages.through, Event.experiments.through,
 )
+CHOICE_ONLY_MIGRATIONS = {"0024_santa_hat"}
 
 
 class RegistryImportError(Exception):
@@ -32,6 +36,8 @@ class RegistryImportError(Exception):
 
 
 def field_value(field, value):
+    if isinstance(field, models.JSONField):
+        return field.from_db_value(value, None, connection)
     if isinstance(field, models.DateTimeField) and value is not None:
         timestamp = field.to_python(value)
         if settings.USE_TZ and timezone.is_naive(timestamp):
@@ -59,7 +65,7 @@ def read_registry_database(path):
             if "django_migrations" not in tables:
                 raise RegistryImportError("Выберите файл базы VivaLab (.sqlite3).")
             applied = {name for (name,) in source.execute("SELECT name FROM django_migrations WHERE app = 'vivarium'")}
-            if applied != current:
+            if applied.symmetric_difference(current) - CHOICE_ONLY_MIGRATIONS:
                 raise RegistryImportError("Эта база создана другой версией VivaLab. Выберите файл для текущей версии.")
             if source.execute("PRAGMA integrity_check").fetchall() != [("ok",)] or source.execute("PRAGMA foreign_key_check").fetchone():
                 raise RegistryImportError("Файл базы повреждён.")
@@ -79,6 +85,17 @@ def read_registry_database(path):
                 issue for issue in data[ImportIssue]
                 if all(marker not in issue.source.lower() for marker in LEGACY_SPREADSHEET_SOURCES)
             ]
+            species = {strain.pk: strain.species for strain in data[Strain]}
+            for link in data[Strain.breeding_lines.through]:
+                first, second = link.from_strain_id, link.to_strain_id
+                if first == second or first not in species or second not in species or species[first] != species[second]:
+                    raise RegistryImportError("В файле есть неверные настройки скрещивания линий.")
+            trait_keys = {trait.field_name for trait in data[Trait] if not trait.legacy_gfp}
+            trait_statuses = {Animal.Gfp.POSITIVE, Animal.Gfp.NEGATIVE, Animal.Gfp.UNKNOWN, Animal.Gfp.MIXED}
+            for animal in data[Animal]:
+                values = animal.trait_values
+                if not isinstance(values, dict) or any(key not in trait_keys or not isinstance(value, str) or value not in trait_statuses for key, value in values.items()):
+                    raise RegistryImportError("В файле есть неверные значения признаков животных.")
     except (sqlite3.DatabaseError, TypeError, ValueError, ValidationError) as exc:
         raise RegistryImportError("Не удалось прочитать файл базы VivaLab.") from exc
     return data

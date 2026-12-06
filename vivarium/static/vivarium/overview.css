@@ -131,7 +131,7 @@
 .overview-table .overview-experiment { background: #ebeffc; }
 .overview-table .overview-experiment a { color: #344f8a; font-weight: 650; }
 .overview-table .overview-gfp { background: #dff2e5; }
-.overview-table tbody .overview-cage-breeding { background: #fff2cf; }
+.overview-table tbody .overview-cage-breeding { background: var(--breeding-bg); }
 .overview-table tbody .overview-cage-pregnant { background: #fbe4ef; }
 .overview-table tbody .overview-cage-danger { background: #fbe1de; }
 .overview-table tbody .overview-cage-warn { background: #ffedc9; }

@@ -4,8 +4,31 @@
 {% block content %}
 <div class="page-heading">
   <div><div class="eyebrow">Для администратора</div><h1>Справочники</h1>
-  <p class="muted">Добавляйте и редактируйте линии, которые можно выбрать в карточках животных.</p></div>
+  </div>
   <div class="actions"><a class="btn" href="{% url 'strain_create' %}">Добавить линию</a></div>
+</div>
+
+{% url 'notification_settings' as notification_url %}
+{% if notification_url %}
+<div class="panel">
+  <h2><a href="{{ notification_url }}">Уведомления</a></h2>
+  <p class="muted">Сроки и пороги оповещений для видов и линий.</p>
+</div>
+{% endif %}
+
+<div class="panel">
+  <h2><a href="{% url 'housing_settings' %}">Правила ссаживания</a></h2>
+  <p class="muted">Разрешения для действий с особым риском и начало номера клеток для размножения.</p>
+</div>
+
+<div class="panel">
+  <h2><a href="{% url 'trait_settings' %}">Признаки линий</a></h2>
+  <p class="muted">Названия признаков и правила для двух записей с «+».</p>
+</div>
+
+<div class="panel">
+  <h2><a href="{% url 'animal_sources' %}">Источники животных</a></h2>
+  <p class="muted">Подсказки для заполнения источника в форме животного.</p>
 </div>
 
 <h2>Линии</h2>
@@ -13,15 +36,16 @@
 <h3>{{ s.title }}</h3>
 <div class="table-wrap">
 <table>
-  <tr><th>Линия</th><th>Записей животных</th><th></th></tr>
+  <tr><th>Линия</th><th>Признаки</th><th>Записей животных</th><th></th></tr>
   {% for strain in s.strains %}
   <tr>
     <td><b>{{ strain.name }}</b></td>
+    <td>{% for trait in strain.traits %}{{ trait }}{% if not forloop.last %}, {% endif %}{% empty %}–{% endfor %}</td>
     <td>{{ strain.n }}</td>
     <td class="actions"><a href="{% url 'strain_edit' strain.pk %}">изменить</a></td>
   </tr>
   {% empty %}
-  <tr><td colspan="3" class="muted">Линий пока нет. <a href="{% url 'strain_create' %}?species={{ s.species }}">Добавить</a></td></tr>
+  <tr><td colspan="4" class="muted">Линий пока нет. <a href="{% url 'strain_create' %}?species={{ s.species }}">Добавить</a></td></tr>
   {% endfor %}
 </table>
 </div>

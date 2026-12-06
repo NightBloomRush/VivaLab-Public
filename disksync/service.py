@@ -15,7 +15,7 @@
   изменения пишутся в локальную базу, а блокировку программа берёт, как только связь вернётся.
   Если за это время базу в облаке изменили с другого ПК, облако не перезаписывается: это
   конфликт, как и ниже.
-- Изменения отправляются в облако в фоне, через несколько секунд после сохранения.
+- Правки в интерфейсе отправляются в фоне после завершения сессии. До этого их можно отменить.
   Перед отправкой проверяем, что блокировка ещё наша и в облаке та версия, от которой мы
   начинали. Иначе облако не перезаписываем: состояние становится «конфликт», наша копия
   сохраняется отдельно, а решает человек (страница «Облако»).
@@ -36,9 +36,10 @@ import sqlite3
 import threading
 import time
 import uuid
-from contextlib import contextmanager
+from contextlib import closing, contextmanager, nullcontext
 from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 from pathlib import Path
 
 from .yadisk import DiskAuthError, DiskConflict, DiskError, DiskNotFound, DiskUnavailable, YandexDisk
@@ -135,6 +136,10 @@ class LockInfo:
     heartbeat: float = 0
 
     @property
+    def identity(self):
+        return sha256(f"{self.session}:{self.since}".encode("utf-8"))
+
+    @property
     def label(self):
         return f"{self.user} ({self.machine})"
 
@@ -169,6 +174,10 @@ class State:
     push_requested: bool = False
     last_heartbeat: float = 0
     session_pushed: bool = False
+    edit_token: str = ""  # локальная сессия, для которой есть снимок до правок
+    edit_start_seq: int = 0
+    cancel_pending: bool = False
+    lock_to_release: str = ""  # отменённая сессия уже закрыта на ПК, блокировка ещё в облаке
     last_pull: float = 0
     last_push: float = 0
     push_failures: int = 0
@@ -178,6 +187,7 @@ class State:
     tables_error: str = ""
     tables_retry_at: float = 0
     conflict: str = ""
+    conflict_id: str = ""
     backup_check_due: float = 0  # когда проверить облачную копию в следующий раз
     local_backup_check_due: float = 0
     backup_check: dict = field(default_factory=dict)  # {"cloud"|"local": {name, ok, text, at}}
@@ -193,6 +203,10 @@ class State:
     @property
     def editing(self):
         return self.holds_lock or self.offline_edit
+
+    @property
+    def can_cancel(self):
+        return bool(self.edit_token and (self.editing or self.conflict) and not self.finish_pending)
 
 
 @dataclass
@@ -279,7 +293,8 @@ def sqlite_ok(path):
     except sqlite3.Error:
         return False
     try:
-        return conn.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+        return (conn.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+                and conn.execute("PRAGMA foreign_key_check").fetchone() is None)
     except sqlite3.DatabaseError:
         return False
     finally:
@@ -300,6 +315,13 @@ def applied_migrations(path):
     return sorted(f"{app}.{name}" for app, name in rows)
 
 
+def empty_backup_error(counts, current):
+    main = next(iter(counts), None)
+    if main and current and current.get(main) and not counts.get(main):
+        return "В копии пусто, а в рабочей базе данные есть."
+    return ""
+
+
 def check_backup_file(path, known_migrations, summarize, current=None):
     """Проверить копию, развёрнутую во временный файл: (годится ли, что в ней).
 
@@ -318,9 +340,9 @@ def check_backup_file(path, known_migrations, summarize, current=None):
     except sqlite3.Error as e:
         return False, f"данные не читаются ({e})"
     text = ", ".join(f"{k}: {v}" for k, v in counts.items())
-    main = next(iter(counts), None)
-    if main and current and current.get(main) and not counts.get(main):
-        return False, f"в копии пусто ({text}), а в рабочей базе данные есть"
+    error = empty_backup_error(counts, current)
+    if error:
+        return False, error
     return True, text
 
 
@@ -347,10 +369,41 @@ def django_migrate():
     return True
 
 
+@lru_cache(maxsize=8)
+def expected_schema(migrations):
+    """Таблицы и столбцы именно той версии, которую объявляет резервная копия."""
+    from django.db.migrations.loader import MigrationLoader
+
+    graph = MigrationLoader(None).graph
+    if ("vivarium", "0001_initial") not in migrations or not migrations.issubset(graph.nodes):
+        raise sqlite3.DatabaseError("неизвестная версия схемы VivaLab")
+    leaves = []
+    for key in migrations:
+        node = graph.node_map[key]
+        if any(parent.key not in migrations for parent in node.parents):
+            raise sqlite3.DatabaseError("нарушен порядок миграций базы")
+        if not any(child.key in migrations for child in node.children):
+            leaves.append(key)
+    apps = graph.make_state(nodes=sorted(leaves)).apps
+    return {
+        model._meta.db_table: {field.column for field in model._meta.local_concrete_fields}
+        for model in apps.get_models(include_auto_created=True)
+        if model._meta.managed and not model._meta.proxy and not model._meta.swapped
+    }
+
+
 def django_summary(path):
     """Сколько записей в файле базы: по этому видно, что данные на месте."""
     conn = _connect_ro(path)
     try:
+        migrations = frozenset(conn.execute("SELECT app, name FROM django_migrations"))
+        tables = {name for (name,) in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        for table, required in expected_schema(migrations).items():
+            if table not in tables:
+                raise sqlite3.DatabaseError(f"нет таблицы {table}")
+            columns = {row[1] for row in conn.execute(f'PRAGMA table_info("{table}")')}
+            if required - columns:
+                raise sqlite3.DatabaseError(f"неполная структура таблицы {table}")
         count = lambda table: conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0]  # noqa: E731
         return {
             "записей о животных": count("vivarium_animal"),
@@ -385,6 +438,7 @@ class SyncService:
         self.db_path = Path(config.db_path)
         self.local_dir = Path(config.local_dir)
         self.state_file = self.local_dir / "sync_state.json"
+        self.edit_snapshot = self.local_dir / "edit-start.sqlite3"
         self.remote = RemoteStatus()
         self.cached_cloud_backups = None
         self._cloud_backups_checked_at = None
@@ -433,7 +487,12 @@ class SyncService:
             if last_local_check:
                 data["local_backup_check_due"] = last_local_check + BACKUP_CHECK_EVERY
         names = {f.name for f in fields(State)}
-        return State(**{k: v for k, v in data.items() if k in names})
+        state = State(**{k: v for k, v in data.items() if k in names})
+        # Старые версии могли оставить подтверждение отмены у уже закрытой пустой сессии.
+        if not (state.editing or state.conflict or state.cancel_pending):
+            state.edit_token = ""
+            state.edit_start_seq = 0
+        return state
 
     def _modify(self, fn):
         with self._state_lock:
@@ -446,6 +505,8 @@ class SyncService:
             return s
 
     def _set(self, **changes):
+        if "conflict" in changes:
+            changes["conflict_id"] = uuid.uuid4().hex if changes["conflict"] else ""
         return self._modify(lambda s: s.__dict__.update(changes))
 
     def _tmp(self, name):
@@ -459,7 +520,7 @@ class SyncService:
 
     def can_save(self):
         s = self.state()
-        return s.editing and not (s.conflict or s.finish_pending)
+        return s.editing and not (s.conflict or s.finish_pending or s.cancel_pending)
 
     def connection_timed_out(self, state=None):
         s = state if state is not None else self.state()
@@ -478,7 +539,7 @@ class SyncService:
         self._modify(start)
 
     def mark_changed(self):
-        """Вызывается после каждого сохранения: изменение уйдёт в облако в фоне."""
+        """Отметить сохранённые изменения в рабочей базе."""
 
         def bump(s):
             s.change_seq += 1
@@ -563,22 +624,57 @@ class SyncService:
                 "Пока можно смотреть локальную копию."
             )
         try:
-            self.summarize(path)
+            return self.summarize(path)
         except sqlite3.Error as exc:
             raise BadDownload("В базе не читаются основные таблицы VivaLab.") from exc
 
-    def _install_database(self, path, backup_tag):
-        with local_writes:
-            backup = self.backup_local(backup_tag)
-            sqlite_copy(path, self.db_path)
-            try:
-                self.migrate()
-            except Exception as error:
-                if backup:
-                    sqlite_copy(backup, self.db_path)
-                raise BadDownload(f"Не удалось обновить схему полученной базы: {error}") from error
+    @contextmanager
+    def _preserve_damaged_database(self):
+        # Команда восстановления выполняется при закрытой программе. Повреждённый
+        # файл и журналы сохраняем рядом с базой, на той же файловой системе.
+        from django.db import connections
 
-    def _download_and_apply(self, info, backup_tag="before-pull", can_apply=lambda: True):
+        connections.close_all()
+        folder = self.db_path.with_name(f"{self.db_path.name}.damaged-{uuid.uuid4().hex}")
+        folder.mkdir()
+        files = [Path(str(self.db_path) + suffix) for suffix in ("", "-wal", "-shm", "-journal")]
+        moved = []
+        try:
+            for original in files:
+                if original.exists():
+                    original.replace(folder / original.name)
+                    moved.append(original)
+        except BaseException:
+            for original in reversed(moved):
+                (folder / original.name).replace(original)
+            raise
+        try:
+            yield
+        except BaseException:
+            connections.close_all()
+            for original in files:
+                original.unlink(missing_ok=True)
+            for original in moved:
+                (folder / original.name).replace(original)
+            raise
+
+    def _install_database(self, path, backup_tag, *, update_edit_snapshot=False, recover_damaged=False):
+        with local_writes:
+            damaged = recover_damaged and self.db_path.exists() and not sqlite_ok(self.db_path)
+            with self._preserve_damaged_database() if damaged else nullcontext():
+                backup = self.backup_local(backup_tag)
+                try:
+                    sqlite_copy(path, self.db_path)
+                    self.migrate()
+                    if update_edit_snapshot and self.state().edit_token:
+                        self._save_edit_snapshot()
+                except Exception as error:
+                    if backup:
+                        sqlite_copy(backup, self.db_path)
+                    raise BadDownload(f"Не удалось установить полученную базу: {error}") from error
+
+    def _download_and_apply(self, info, backup_tag="before-pull", can_apply=lambda: True, *, update_edit_snapshot=False,
+                            recover_damaged=False):
         data = self.disk.download(self.rpath(REMOTE_DB))
         digest = sha256(data)
         if info.get("sha256") and digest != info["sha256"]:
@@ -591,7 +687,7 @@ class SyncService:
             with local_writes:
                 if self._stopped.is_set() or not can_apply():
                     return False
-                self._install_database(tmp, backup_tag)
+                self._install_database(tmp, backup_tag, update_edit_snapshot=update_edit_snapshot, recover_damaged=recover_damaged)
                 self._set(
                     base_sha256=digest, base_modified=info.get("modified", ""), base_migrations=migrations,
                     pending_sha256="", pushed_seq=self.state().change_seq, last_pull=self.clock(),
@@ -599,6 +695,25 @@ class SyncService:
         finally:
             tmp.unlink(missing_ok=True)
         return True
+
+    def recover_before_first_run(self):
+        """На настроенном ПК получить утраченную базу до миграций и создания администратора."""
+        with self._op_lock, local_writes:
+            s = self.state()
+            if not (s.base_sha256 or s.dirty or s.editing or s.conflict):
+                return
+            if self.db_path.is_file() and self.db_path.stat().st_size:
+                with closing(_connect_ro(self.db_path)) as db:
+                    users = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='auth_user'").fetchone()
+                    if users and db.execute("SELECT 1 FROM auth_user LIMIT 1").fetchone():
+                        return
+            if s.dirty or s.editing or s.conflict:
+                raise SyncError("На настроенном ПК отсутствует база с пользователями и сохранилась незавершённая правка. "
+                                "Восстановите местную базу из резервной копии.")
+            info = self._remote_db()
+            if info is None:
+                raise SyncError("Не найдена общая база этого ПК. Проверьте подключение к Диску или восстановите резервную копию.")
+            self._download_and_apply(info, backup_tag="before-recovery")
 
     def pull(self):
         """Взять из облака более новую версию базы. True — локальная база обновлена."""
@@ -669,7 +784,7 @@ class SyncService:
 
     def _lock_release_path(self, lock):
         # Все способы освобождения используют одно имя, чтобы запоздалый запрос не снял следующую блокировку.
-        key = sha256(f"{lock.session}:{lock.since}".encode("utf-8"))
+        key = lock.identity
         self.disk.mkdir(self.rpath(EXPIRED_LOCKS_DIR))
         return self.rpath(f"{EXPIRED_LOCKS_DIR}/{key}")
 
@@ -680,11 +795,22 @@ class SyncService:
         except (DiskConflict, DiskNotFound):
             return False
 
+    def _staged_path(self, folder, session, extension):
+        return f"{folder}/snapshot-{sha256(session.encode('utf-8'))}.{extension}"
+
+    def _discard_staged_snapshot(self, folder, session):
+        for extension in ("sqlite3", "xlsx"):
+            try:
+                self.disk.delete(self._staged_path(folder, session, extension))
+            except DiskError:
+                log.warning("Не удалось удалить временный файл облачной сессии", exc_info=True)
+
     def _retire_expired_lock(self, observed):
         destination = self._lock_release_path(observed)
         current = self.read_lock()
         if current == observed and current.is_stale(self.clock()):
-            self._move_released_lock(destination)
+            if self._move_released_lock(destination):
+                self._discard_staged_snapshot(destination, observed.session)
             return self.read_lock()
         return current
 
@@ -710,37 +836,54 @@ class SyncService:
                 self._set(lock_session="", offline_edit=True, next_push_at=0)
                 raise LockLost("Срок правки в облаке истёк. Изменения на этом ПК, программа подключится снова.")
         who = lock.label if lock else "никто"
-        if s.dirty:
-            self._save_conflict_copy()
-            msg = (
-                f"Блокировку правки сняли с другого ПК (сейчас её держит {who}). Последние изменения "
-                "с этого ПК не попали в облако; они сохранены отдельной копией."
-            )
-            self._set(lock_session="", offline_edit=False, finish_pending=False, conflict=msg)
-        else:
-            msg = f"Блокировку правки сняли с другого ПК (сейчас её держит {who}). Правка на этом ПК закончена."
-            self._set(lock_session="", offline_edit=False, finish_pending=False, connect_since=0)
+        with local_writes:
+            if self.state().dirty:
+                self._save_conflict_copy()
+                msg = (
+                    f"Блокировку правки сняли с другого ПК (сейчас её держит {who}). Последние изменения "
+                    "с этого ПК не попали в облако; они сохранены отдельной копией."
+                )
+                self._set(lock_session="", offline_edit=False, finish_pending=False, conflict=msg)
+            else:
+                msg = f"Блокировку правки сняли с другого ПК (сейчас её держит {who}). Правка на этом ПК закончена."
+                self._set(lock_session="", offline_edit=False, finish_pending=False, connect_since=0,
+                          edit_token="", edit_start_seq=0)
+                self._discard_edit_snapshot()
         raise LockLost(msg)
 
-    def begin_edit(self, user=""):
+    def _abandon_acquired_lock(self):
+        session = self.state().lock_session
+        if session:
+            self._set(lock_session="", lock_since=0, lock_to_release=session)
+            try:
+                self._release_cancelled_lock()
+            except DiskError:
+                log.warning("Освобождение облачной блокировки отложено до подключения.")
+
+    def begin_edit(self, user="", *, for_restore=False):
         """Взять блокировку и подтянуть свежую базу. Дальше этот ПК может вносить изменения.
 
         user — кто правит (имя вошедшего пользователя); его видят другие ПК.
         """
         with self._op_lock:
+            self._release_cancelled_lock()
             s = self.state()
             if s.conflict:
                 raise ConflictError(s.conflict)
             if s.offline_edit:
                 try:
-                    self._go_online()
+                    self._go_online(for_restore=for_restore)
                 except DiskUnavailable as e:
                     self._offline(e)
+                    if for_restore:
+                        raise
                 return False  # правка без связи уже идёт
             try:
                 info = self._remote_db()
             except DiskUnavailable as e:
                 self._offline(e)
+                if for_restore:
+                    raise
                 if s.editing:
                     return False  # правка уже идёт, связь пропала позже
                 self._begin_offline(user)
@@ -762,15 +905,14 @@ class SyncService:
                     if s.dirty:
                         self._set(conflict=CONFLICT_LOCAL_CHANGES)
                         raise ConflictError(CONFLICT_LOCAL_CHANGES)
-                    self._download_and_apply(info)
+                    self._download_and_apply(info, recover_damaged=for_restore)
+                if not for_restore:
+                    self.migrate()
+                    if applied_migrations(self.db_path) != self.state().base_migrations:
+                        self.mark_changed()
             except BaseException:
-                self._release_quietly()
-                self._set(lock_session="")
+                self._abandon_acquired_lock()
                 raise
-            # Программа новее базы: обновляем схему и отправляем обновлённую базу.
-            self.migrate()
-            if applied_migrations(self.db_path) != self.state().base_migrations:
-                self.mark_changed()
             self._set(finish_pending=False, connect_since=0)
             self.refresh()
             return True
@@ -780,11 +922,13 @@ class SyncService:
         s = self.state()
         if not s.base_sha256 or not self.db_path.exists():
             raise SyncError(NEVER_SYNCED)
-        self.begin_local_edit(user)
+        self.begin_local_edit(user, cancellable=False)
 
     def check_local_edit(self, *, include_local_base=False):
         """Проверить, доступна ли правка. Вернуть True, если она уже идёт."""
         s = self.state()
+        if s.cancel_pending:
+            raise SyncError("Сначала дождитесь окончания отмены правки.")
         if s.conflict:
             raise ConflictError(s.conflict)
         if s.finish_pending and not self.connection_timed_out(s):
@@ -792,13 +936,14 @@ class SyncService:
         if s.editing:
             return not s.finish_pending
         remote = self.remote
-        if (not include_local_base and remote.online and remote.lock and not remote.lock.is_stale(self.clock())
+        if (not include_local_base and remote.online and remote.lock and remote.lock.session != s.lock_to_release
+                and not remote.lock.is_stale(self.clock())
                 and self.clock() - remote.checked_at < REFRESH_EVERY):
             self._wake.set()
             raise LockedByOther(remote.lock)
         return False
 
-    def begin_local_edit(self, user="", *, include_local_base=False):
+    def begin_local_edit(self, user="", *, include_local_base=False, cancellable=True):
         """Начать правку на ПК, а блокировку запросить в фоне."""
         with local_writes:
             if self.check_local_edit(include_local_base=include_local_base):
@@ -807,6 +952,10 @@ class SyncService:
             if s.finish_pending:  # после тайм-аута можно вернуться к правке на этом ПК
                 self._set(finish_pending=False)
                 return True
+            edit_token = ""
+            if cancellable and not include_local_base:
+                self._save_edit_snapshot()
+                edit_token = uuid.uuid4().hex
             now = self.clock()
             self._set(
                 offline_edit=True, lock_user=user, lock_since=now, last_heartbeat=now, session_pushed=False,
@@ -814,6 +963,7 @@ class SyncService:
                 connect_since=s.connect_since or now,
                 change_seq=s.change_seq + int(include_local_base),
                 last_change=now if include_local_base else s.last_change,
+                edit_token=edit_token, edit_start_seq=s.change_seq if edit_token else 0,
             )
         self._wake.set()
         return True
@@ -825,12 +975,72 @@ class SyncService:
             if not (s.offline_edit and not s.holds_lock and not s.dirty):
                 return False
             self._set(offline_edit=False, lock_since=0, session_pushed=False, finish_pending=False,
-                      connect_since=0)
+                      connect_since=0, edit_token="", edit_start_seq=0)
+            if s.edit_token:
+                self._discard_edit_snapshot()
             return True
+
+    def _save_edit_snapshot(self):
+        try:
+            tmp = self._tmp("edit-start.tmp.sqlite3")
+            try:
+                sqlite_copy(self.db_path, tmp)
+                os.replace(tmp, self.edit_snapshot)
+            finally:
+                tmp.unlink(missing_ok=True)
+        except (OSError, sqlite3.Error) as error:
+            raise SyncError("Не удалось сохранить исходное состояние базы для отмены правки.") from error
+
+    def _discard_edit_snapshot(self):
+        try:
+            self.edit_snapshot.unlink(missing_ok=True)
+        except OSError:
+            log.warning("Не удалось удалить снимок до начала правки", exc_info=True)
+
+    def cancel_edit(self, edit_token):
+        with self._op_lock, local_writes:
+            s = self.state()
+            if not s.can_cancel or edit_token != s.edit_token:
+                raise SyncError("Эта сессия правок уже закончилась. Откройте текущую правку.")
+            if not s.cancel_pending:
+                if not sqlite_ok(self.edit_snapshot):
+                    raise SyncError("Не удалось открыть исходную копию базы. Правки сохранены на этом ПК.")
+                s = self._set(cancel_pending=True)
+            self._restore_cancelled_edit(s)
+
+    def _restore_cancelled_edit(self, s):
+        """Закончить откат на ПК, включая повтор после прерывания программы."""
+        try:
+            self._install_database(self.edit_snapshot, "before-cancel")
+            self._set(
+                change_seq=s.edit_start_seq, last_change=0, lock_session="", lock_since=0, lock_user="",
+                offline_edit=False, finish_pending=False, session_pushed=False, push_requested=False,
+                push_failures=0, next_push_at=0, push_error="", connect_since=0, conflict="",
+                edit_token="", edit_start_seq=0, cancel_pending=False,
+                lock_to_release=s.lock_session or s.lock_to_release,
+            )
+        except (OSError, sqlite3.Error) as error:
+            raise SyncError("Не удалось отменить правку на этом ПК. Программа повторит попытку.") from error
+        self._discard_edit_snapshot()
+        self.remote = replace(self.remote, checked_at=0)
+        self._wake.set()
+
+    def _release_cancelled_lock(self):
+        session = self.state().lock_to_release
+        if not session:
+            return
+        lock = self.read_lock()
+        if lock and lock.session == session:
+            if not self._move_released_lock(self._lock_release_path(lock)):
+                current = self.read_lock()
+                if current and current.session == session:
+                    raise DiskUnavailable("Не удалось освободить отменённую правку в облаке.")
+        self._set(lock_to_release="", next_push_at=0, push_failures=0, push_error="", connect_since=0)
+        self.remote = replace(self.remote, checked_at=0, lock=None)
 
     def request_push(self):
         s = self.state()
-        if s.editing and s.dirty and not s.conflict:
+        if s.editing and s.dirty and not (s.conflict or s.edit_token):
             changes = {"connect_since": self.clock()} if self.connection_timed_out(s) else {}
             self._set(push_requested=True, next_push_at=0, **changes)
             self._wake.set()
@@ -840,15 +1050,16 @@ class SyncService:
     def request_finish(self):
         with local_writes:
             s = self.state()
-            if s.editing and not s.conflict:
+            if s.editing and not (s.conflict or s.cancel_pending):
                 self._set(finish_pending=True, next_push_at=0)
                 self._wake.set()
                 return True
         return False
 
     @timed_cloud_step("получение блокировки и сверка базы")
-    def _go_online(self):
+    def _go_online(self, *, for_restore=False):
         """Взять блокировку и сверить облачную базу с исходной версией этого ПК."""
+        self._release_cancelled_lock()
         with local_writes:
             s = self.state()
         if not s.offline_edit:
@@ -861,13 +1072,15 @@ class SyncService:
             if info is None and s.base_sha256:
                 raise DiskUnavailable("В облаке не найдена исходная база этого ПК. Проверьте папку на Яндекс-диске.")
             if info and digest not in (s.base_sha256, s.pending_sha256):
-                if self.state().dirty or not self._download_and_apply(info, can_apply=lambda: not self.state().dirty):
+                if self.state().dirty or not self._download_and_apply(
+                    info, can_apply=lambda: not self.state().dirty, update_edit_snapshot=True, recover_damaged=for_restore,
+                ):
                     conflict = CONFLICT_OFFLINE if s.base_sha256 else CONFLICT_LOCAL_CHANGES
                     with local_writes:
                         self._set(conflict=conflict, offline_edit=False)
                     self._save_conflict_copy()
                     raise ConflictError(conflict)
-            if info is None or applied_migrations(self.db_path) != self.state().base_migrations:
+            if not for_restore and (info is None or applied_migrations(self.db_path) != self.state().base_migrations):
                 self.mark_changed()
             self._set(offline_edit=False, connect_since=0, push_failures=0, next_push_at=0, push_error="")
             self.remote = RemoteStatus(self.clock(), True, exists=info is not None, sha256=digest,
@@ -898,19 +1111,24 @@ class SyncService:
             moment = self.clock()
             try:
                 self._write_lock_record(self._heartbeat_path(s.lock_session), s.lock_session, s.lock_since, moment)
-            except DiskNotFound:
+            except (DiskNotFound, DiskConflict):
                 self._ensure_lock_is_ours()
                 raise
             self._ensure_lock_is_ours()
             self._set(last_heartbeat=moment, connect_since=s.connect_since if s.dirty or s.finish_pending else 0)
             self.remote = replace(self.remote, online=True, error="", auth_failed=False, lock=None)
 
-    def break_lock(self):
+    def break_lock(self, expected=None):
         """Снять чужую блокировку (ПК завис или о правке забыли). Возвращает, чья она была."""
         with self._op_lock:
             lock = self.read_lock()
+            if expected is not None and (not lock or expected != lock.identity):
+                raise SyncError("Правка уже сменилась. Проверьте, кто сейчас работает.")
             if lock is not None:
-                self._move_released_lock(self._lock_release_path(lock))
+                destination = self._lock_release_path(lock)
+                if not self._move_released_lock(destination):
+                    raise SyncError("Правка уже закончилась. Обновите сведения об облаке.")
+                self._discard_staged_snapshot(destination, lock.session)
             s = self.state()
             if s.holds_lock and (lock is None or lock.session == s.lock_session):
                 self._set(lock_session="")
@@ -938,6 +1156,8 @@ class SyncService:
     @timed_cloud_step("подготовка и отправка базы с подтверждением")
     def _push(self):
         s = self.state()
+        if s.cancel_pending or (s.edit_token and not s.finish_pending):
+            raise SyncError("Чтобы отправить изменения, закончите правку.")
         if not s.holds_lock:
             raise SyncError("Правка не начата: отправлять нечего.")
         self._ensure_lock_is_ours()
@@ -958,9 +1178,24 @@ class SyncService:
             self.heartbeat()
         else:
             self._ensure_lock_is_ours()
-        self._set(pending_sha256=digest)
+        self._set(pending_sha256=digest, edit_token="", edit_start_seq=0)
+        if s.edit_token:
+            self._discard_edit_snapshot()
         with timed_cloud_step("загрузка файла базы"):
-            self.disk.upload(self.rpath(REMOTE_DB), data, overwrite=info is not None)
+            # Снятие блокировки переносит папку вместе с подготовленным снимком.
+            # После смены владельца прежний путь больше не может опубликовать файл.
+            staged = self._staged_path(self.rpath(LOCK_DIR), s.lock_session, "sqlite3")
+            try:
+                self.disk.upload(staged, data)
+                try:
+                    self._ensure_lock_is_ours()
+                except LockLost:
+                    self._discard_staged_snapshot(self.rpath(LOCK_DIR), s.lock_session)
+                    raise
+                self.disk.move(staged, self.rpath(REMOTE_DB), overwrite=info is not None)
+            except (DiskNotFound, DiskConflict):
+                self._ensure_lock_is_ours()
+                raise
         with timed_cloud_step("подтверждение контрольной суммы"):
             uploaded = self._confirmed_upload(digest)
 
@@ -984,7 +1219,10 @@ class SyncService:
 
     def push_now(self):
         with self._op_lock:
-            if self.state().offline_edit:
+            s = self.state()
+            if s.edit_token or s.cancel_pending:
+                return False
+            if s.offline_edit:
                 self._go_online()
             if not self.state().dirty:
                 return False
@@ -1012,12 +1250,12 @@ class SyncService:
             self.remote = replace(self.remote, checked_at=self.clock(), online=True, lock=error.lock,
                                   error="", auth_failed=False)
 
-    def finish_edit(self):
+    def finish_edit(self, *, scheduled=False):
         """Отправить всё, сделать резервную копию в облаке, выложить таблицы и снять блокировку."""
         with self._op_lock:
             with local_writes:
                 s = self.state()
-                if not s.editing:
+                if not s.editing or s.cancel_pending or (scheduled and not self._finish_due(s)):
                     return False
                 if self.finish_empty_local_edit():
                     return True
@@ -1030,13 +1268,16 @@ class SyncService:
                 self._ensure_lock_is_ours()
             if self.state().session_pushed:
                 self.cloud_backup()
-            self.upload_tables()
+            self.upload_tables(self.state().lock_session)
             lock = self._ensure_lock_is_ours()
             if not self._move_released_lock(self._lock_release_path(lock)):
                 self._ensure_lock_is_ours()
                 raise SyncError("Не удалось освободить правку в облаке. Программа повторит попытку.")
-            self._set(lock_session="", lock_since=0, session_pushed=False, finish_pending=False,
-                      push_requested=False, push_error="", connect_since=0)
+            with local_writes:
+                self._set(lock_session="", lock_since=0, session_pushed=False, finish_pending=False,
+                          push_requested=False, push_error="", connect_since=0, edit_token="", edit_start_seq=0)
+                if s.edit_token:
+                    self._discard_edit_snapshot()
             self.refresh()
             return True
 
@@ -1051,6 +1292,8 @@ class SyncService:
         folder.mkdir(parents=True, exist_ok=True)
         path = folder / name
         sqlite_copy(self.db_path, path)
+        if self.state().edit_token:
+            return path
         try:
             self.disk.mkdir(self.rpath(CONFLICT_DIR))
             self.disk.upload(self.rpath(f"{CONFLICT_DIR}/{name}"), path.read_bytes(), overwrite=True)
@@ -1058,34 +1301,72 @@ class SyncService:
             log.warning("Конфликтная копия не загружена в облако, она есть на этом ПК: %s", path, exc_info=True)
         return path
 
-    def resolve_conflict(self, keep):
+    def conflict_version(self, remote_sha):
+        with local_writes:
+            state = self.state()
+            if not state.conflict:
+                return ""
+            local_sha = ""
+            if self.db_path.is_file():
+                tmp = self._tmp(f"conflict-version-{uuid.uuid4().hex}.sqlite3")
+                try:
+                    sqlite_copy(self.db_path, tmp)
+                    local_sha = sha256(tmp.read_bytes())
+                finally:
+                    tmp.unlink(missing_ok=True)
+        values = [state.conflict_id, state.conflict, state.change_seq, state.base_sha256, local_sha, remote_sha]
+        return sha256(json.dumps(values).encode("utf-8"))
+
+    def resolve_conflict(self, keep, expected=None):
         """keep='cloud' — взять версию из облака; keep='local' — записать в облако версию этого ПК.
 
         Проигравшая версия не теряется: локальная остаётся в local/backups и local/conflicts,
         облачная — в backups/ на диске.
         """
-        with self._op_lock:
+        with self._op_lock, local_writes:
             s = self.state()
+            if not s.conflict:
+                raise SyncError("Этот конфликт уже разрешён. Обновите сведения об облаке.")
+            if s.cancel_pending:
+                raise SyncError("Сначала дождитесь окончания отмены правки.")
             info = self._remote_db()
+            remote_sha = (info or {}).get("sha256", "")
+            if expected is not None and expected != self.conflict_version(remote_sha):
+                self.remote = replace(self.remote, exists=info is not None, sha256=remote_sha,
+                                      modified=(info or {}).get("modified", ""))
+                raise SyncError("Версии изменились. Сверьте их и повторите выбор.")
             if keep == "cloud":
                 if info is None:
                     raise SyncError("В облаке нет базы, брать нечего.")
                 if s.holds_lock:
                     self._release_quietly()
-                self._set(lock_session="", offline_edit=False, finish_pending=False)
-                self._download_and_apply(info, backup_tag="conflict-local")
-                self._set(conflict="")
+                if not self._download_and_apply(info, backup_tag="conflict-local"):
+                    raise SyncError("Загрузка прервана. Повторите выбор версии.")
+                self._set(lock_session="", offline_edit=False, finish_pending=False, conflict="",
+                          edit_token="", edit_start_seq=0)
+                if s.edit_token:
+                    self._discard_edit_snapshot()
                 return
             if keep != "local":
                 raise ValueError(keep)
+            if not self.db_path.is_file():
+                raise SyncError("На этом ПК нет файла базы для отправки.")
             lock = self.read_lock() if s.holds_lock else None
             if lock is None or lock.session != s.lock_session:
                 self._set(lock_session="")
                 self._acquire_lock()
+                try:
+                    if (self._remote_db() or {}).get("sha256", "") != remote_sha:
+                        raise SyncError("Облачная база изменилась. Сверьте версии ещё раз.")
+                except Exception:
+                    self._release_quietly()
+                    self._set(lock_session="")
+                    raise
             self._set(offline_edit=False)
             if info is not None:
                 self.cloud_backup("-replaced")
-            self._set(conflict="", base_sha256=(info or {}).get("sha256", ""), pending_sha256="")
+            self._set(conflict="", base_sha256=(info or {}).get("sha256", ""), pending_sha256="",
+                      finish_pending=s.finish_pending or bool(s.edit_token))
             self.mark_changed()
             self._push()
 
@@ -1134,12 +1415,33 @@ class SyncService:
         self.cached_cloud_backups = backups[:10]
         return backups
 
+    def _check_restore_counts(self, counts, *, under_lock=False):
+        if not next(iter(counts.values()), 0):
+            try:
+                current = self.summarize(self.db_path) if self.db_path.exists() else {}
+            except sqlite3.Error:
+                current = {}
+            error = empty_backup_error(counts, current)
+            if error:
+                raise BadDownload(error)
+            if under_lock:
+                remote = self._tmp("restore-current.sqlite3")
+                try:
+                    remote.write_bytes(self.disk.download(self.rpath(REMOTE_DB)))
+                    error = empty_backup_error(counts, self._check_file(remote))
+                    if error:
+                        raise BadDownload(error)
+                finally:
+                    remote.unlink(missing_ok=True)
+
     def restore(self, name):
         """Восстановить базу из резервной копии (имя файла в local/backups или в backups/ на диске).
 
         Нужна блокировка: восстановленная база сразу уходит в облако как новая версия.
         """
         with self._op_lock:
+            if self.state().cancel_pending:
+                raise SyncError("Дождитесь завершения отмены правки перед восстановлением копии.")
             self._remote_db()  # восстановленная база сразу уходит в облако: без связи не начинаем
             local = self.local_dir / "backups" / name
             tmp = self._tmp("restore.sqlite3")
@@ -1152,16 +1454,19 @@ class SyncService:
                     if self.disk.info(remote) is None:
                         raise SyncError(f"Копия {name} не найдена ни на этом ПК, ни в облаке.")
                     tmp.write_bytes(self.disk.download(remote))
-                self._check_file(tmp)
-                started = self.begin_edit()
+                counts = self._check_file(tmp)
+                self._check_restore_counts(counts)
+                started = self.begin_edit(for_restore=True)
                 try:
                     with local_writes:
-                        self._install_database(tmp, "before-restore")
+                        self._ensure_lock_is_ours()
+                        # За время получения блокировки могла прийти свежая база с другого ПК.
+                        self._check_restore_counts(counts, under_lock=True)
+                        self._install_database(tmp, "before-restore", recover_damaged=True)
                         self.mark_changed()
                 except Exception:
-                    if started and not self.state().dirty:
-                        self._release_quietly()
-                        self._set(lock_session="", lock_since=0)
+                    if started:
+                        self._abandon_acquired_lock()
                     raise
             finally:
                 tmp.unlink(missing_ok=True)
@@ -1189,6 +1494,7 @@ class SyncService:
         with self._backup_check_lock:
             now = self.clock()
             results = self.state().backup_check
+            unavailable = None
             try:
                 current = self.summarize(self.db_path) if self.db_path.exists() else None
             except sqlite3.Error:
@@ -1215,15 +1521,16 @@ class SyncService:
                         results["cloud"] = {"name": "", "ok": None, "text": "копий пока нет", "at": now}
                     changes["backup_check_due"] = now + BACKUP_CHECK_EVERY
                 except DiskError as e:
-                    results.setdefault("cloud", {
+                    unavailable = {
                         "name": "", "ok": None, "text": f"не проверена: нет связи с облаком ({e})", "at": now,
-                    })
+                    }
+                    results.setdefault("cloud", unavailable)
                     changes["backup_check_due"] = now + BACKUP_CHECK_RETRY
             for where, result in results.items():
                 if result["ok"] is False and result["at"] == now:
                     log.error("Резервная копия (%s) %s не прошла проверку: %s", where, result["name"], result["text"])
             self._set(backup_check=results, **changes)
-            return results
+            return {**results, "cloud": unavailable} if unavailable else results
 
     def backup_check_failed(self):
         return any(r.get("ok") is False for r in self.state().backup_check.values())
@@ -1231,7 +1538,7 @@ class SyncService:
     # --- таблицы для телефона и для чтения без программы ---
 
     @timed_cloud_step("выгрузка таблиц Excel")
-    def upload_tables(self, *, retry=False):
+    def upload_tables(self, session, *, retry=False):
         try:
             with local_writes:
                 state = self.state()
@@ -1240,7 +1547,17 @@ class SyncService:
                 tables = self.tables()
             for name, data in tables.items():
                 if data:
-                    self.disk.upload(self.rpath(name), data, overwrite=True)
+                    staged = self._staged_path(self.rpath(LOCK_DIR), session, "xlsx")
+                    self.disk.upload(staged, data)
+                    try:
+                        lock = self.read_lock(verify_session=session)
+                        if not lock or lock.session != session or lock.is_stale(self.clock()):
+                            raise LockLost("Блокировка для выгрузки таблиц уже сменилась.")
+                        self.disk.move(staged, self.rpath(name), overwrite=True)
+                    except Exception:
+                        # Задержавшаяся загрузка могла попасть в папку следующего владельца.
+                        self.disk.delete(staged)
+                        raise
         except Exception:
             log.warning("Не удалось обновить таблицы Excel", exc_info=True)
             self._set(tables_error="Таблицы Excel на Диске могут быть устаревшими. Программа повторит выгрузку.",
@@ -1261,7 +1578,7 @@ class SyncService:
             try:
                 info = self._remote_db()
                 if info and info.get("sha256") == state.base_sha256:
-                    self.upload_tables(retry=True)
+                    self.upload_tables(session, retry=True)
             finally:
                 self._release_quietly(session)
 
@@ -1306,7 +1623,7 @@ class SyncService:
     def startup(self):
         """При запуске программы: проверить облако и взять более новую базу."""
         s = self.state()
-        if self._stopped.is_set() or s.editing or self.connection_timed_out(s):
+        if self._stopped.is_set() or s.editing or s.cancel_pending or s.lock_to_release or self.connection_timed_out(s):
             return
         self._start_connection()
         try:
@@ -1338,20 +1655,40 @@ class SyncService:
             except DiskError:
                 pass  # список обновится при следующей проверке связи
 
+    def _finish_due(self, s):
+        now = self.clock()
+        if s.finish_pending:
+            return (s.holds_lock and now >= s.next_push_at) or (s.offline_edit and not s.dirty)
+        idle = now - max(s.last_change, s.lock_since) >= IDLE_RELEASE_AFTER
+        return idle and (not s.dirty or bool(s.edit_token and s.holds_lock and now >= s.next_push_at))
+
     def tick(self):
         now = self.clock()
         try:
             s = self.state()
+            if s.cancel_pending:
+                with self._op_lock, local_writes:
+                    s = self.state()
+                    if s.cancel_pending:
+                        self._restore_cancelled_edit(s)
+                        s = self.state()
+            if s.lock_to_release and now >= s.next_push_at and not self.connection_timed_out(s):
+                with self._op_lock:
+                    try:
+                        self._release_cancelled_lock()
+                    except DiskError as e:
+                        self._push_failed(e)
+                s = self.state()
             stale_lock = self.remote.online and self.remote.lock and self.remote.lock.is_stale(now)
             if self.connection_timed_out(s):
                 if s.finish_pending and s.offline_edit and not s.holds_lock and not s.dirty:
-                    self.finish_edit()
+                    self.finish_edit(scheduled=True)
                 elif stale_lock:
                     self.refresh(recover_stale=True)
                 return
             if s.editing and not s.conflict:
                 if s.finish_pending and s.offline_edit and not s.holds_lock and not s.dirty:
-                    self.finish_edit()
+                    self.finish_edit(scheduled=True)
                     return
                 if s.offline_edit and now >= s.next_push_at:
                     try:
@@ -1359,7 +1696,7 @@ class SyncService:
                             self._go_online()
                     except LockedByOther as e:
                         self._push_failed(e, text=(
-                            f"Пока не было связи, правку начал {e.lock.label}. Изменения этого ПК уйдут в облако, "
+                            f"Пока не было связи, правку начал {e.lock.label}. Подключение продолжится, "
                             "когда он закончит. Если он что-то изменит, придётся выбрать одну из версий."
                         ))
                     except DiskError as e:
@@ -1367,7 +1704,7 @@ class SyncService:
                 s = self.state()
                 now = self.clock()  # подключение к Диску могло занять дольше задержки отправки
                 upload_due = s.push_requested or now - s.last_change >= PUSH_DELAY
-                if s.holds_lock and s.dirty and upload_due and not s.finish_pending and now >= s.next_push_at:
+                if s.holds_lock and s.dirty and upload_due and not (s.finish_pending or s.edit_token) and now >= s.next_push_at:
                     try:
                         self.push_now()
                     except DiskError as e:
@@ -1376,14 +1713,12 @@ class SyncService:
                 if s.holds_lock and now - s.last_heartbeat >= HEARTBEAT_EVERY:
                     self.heartbeat()
                 s = self.state()
-                idle = now - max(s.last_change, s.lock_since) >= IDLE_RELEASE_AFTER
-                finishing = s.holds_lock and s.finish_pending and now >= s.next_push_at
-                if finishing or (s.editing and idle and not s.dirty):
+                if s.editing and self._finish_due(s):
                     try:
-                        self.finish_edit()
+                        self.finish_edit(scheduled=True)
                     except DiskError as e:
                         self._push_failed(e)
-            elif not s.editing:
+            elif not s.editing and not s.lock_to_release:
                 if stale_lock or now - self.remote.checked_at >= REFRESH_EVERY:
                     self._refresh_and_pull()
                 if s.tables_error and now >= s.tables_retry_at:
@@ -1397,7 +1732,9 @@ class SyncService:
 
     def next_delay(self):
         s = self.state()
-        pending = s.editing and (s.offline_edit or s.dirty or s.finish_pending)
+        pending = s.cancel_pending or s.lock_to_release or (
+            s.editing and (s.offline_edit or (s.dirty and not s.edit_token) or s.finish_pending)
+        )
         delay = 2 if pending and not self.connection_timed_out(s) else 20
         if self.remote.online and self.remote.lock:
             remaining = self.remote.lock.expires_at - self.clock()
@@ -1460,7 +1797,7 @@ class SyncService:
         s = self.state()
         r = self.remote
         now = self.clock()
-        other = r.lock if r.lock is not None and r.lock.session != s.lock_session else None
+        other = r.lock if r.lock is not None and r.lock.session not in (s.lock_session, s.lock_to_release) else None
         return {
             "enabled": True,
             "who": self.who,
@@ -1468,6 +1805,9 @@ class SyncService:
             "offline_edit": s.offline_edit,
             "offline_risks": self.offline_risks() if s.offline_edit else [],
             "finish_pending": s.finish_pending,
+            "edit_token": s.edit_token if s.can_cancel else "",
+            "cancel_pending": s.cancel_pending,
+            "lock_to_release": bool(s.lock_to_release),
             "connection_timed_out": self.connection_timed_out(s),
             "connection_timeout_message": CONNECT_TIMEOUT_MESSAGE,
             "since": as_datetime(s.lock_since),

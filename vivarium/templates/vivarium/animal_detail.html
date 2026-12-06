@@ -29,7 +29,7 @@
     {% if animal.status == 'alive' %}
       {% if animal.sex == 'F' and animal.pregnant %}<a class="btn" href="{% url 'animal_birth' animal.pk %}">Роды</a>{% endif %}
       {% if animal.sex == 'U' %}<a class="btn" href="{% url 'animal_split' animal.pk %}">{% if animal.is_with_mother %}Рассадить помёт{% else %}Указать пол{% endif %}</a>{% endif %}
-      <a class="btn secondary" href="{% url 'animal_move' animal.pk %}">Переместить</a>
+      {% if animal.cage %}<a class="btn secondary" href="{% url 'animal_move' animal.pk %}">Переместить</a>{% endif %}
     {% elif animal.status == 'archived' %}
       <a class="btn" href="{% url 'animal_restore' animal.pk %}">Вернуть из архива</a>
     {% endif %}
@@ -55,22 +55,28 @@
 </div>
 {% endif %}
 
+{% if card_alerts %}
+<ul class="alerts">
+  {% for al in card_alerts %}{% include "vivarium/_alert.html" %}{% endfor %}
+</ul>
+{% endif %}
+
 <div class="cols animal-overview">
   <div class="panel">
     <h2>Основные сведения</h2>
     <dl class="props">
       <dt>Пол</dt><dd>{% include "vivarium/_sex.html" with a=animal %}</dd>
       {% if animal.highlight %}<dt>Выделено</dt><dd><span class="hl-note hl-{{ animal.highlight }}">{{ animal.get_highlight_display }}{% if animal.highlight_note %}: {{ animal.highlight_note }}{% endif %}</span></dd>{% endif %}
-      <dt>Клетка</dt><dd>{% if animal.cage %}<a href="{{ animal.cage.get_absolute_url }}">{{ animal.cage }}</a>{% else %}–{% endif %}</dd>
-      <dt>Линия</dt><dd>{{ animal.strain }}{% if animal.gfp_note %} <span class="muted">({{ animal.gfp_note }})</span>{% endif %}</dd>
-      {% if animal.gfp != 'na' %}<dt>GFP</dt><dd>{{ animal.gfp_display|capfirst }}</dd>{% endif %}
+      <dt>Клетка</dt><dd>{% if animal.cage %}<a href="{{ animal.cage.get_absolute_url }}">{{ animal.cage }}</a>{% elif animal.status == 'alive' %}Без клетки{% else %}–{% endif %}</dd>
+      <dt>Линия</dt><dd>{{ animal.strain }}</dd>
+      {% for trait in animal.trait_marks %}<dt>{{ trait.name }}</dt><dd>{{ trait.display }}{% if trait.note %} <span class="muted">({{ trait.note }})</span>{% endif %}</dd>{% endfor %}
       <dt>Дата рождения</dt><dd>{{ animal.birth_date|date:"d.m.Y"|default:"–" }}{% if animal.birth_date %} <span class="muted">({{ animal.age_display }})</span>{% endif %}</dd>
       <dt>Животных в записи</dt><dd>{{ animal.count }}</dd>
       <dt>Эксперимент</dt><dd>{% if animal.experiment %}<a href="{{ animal.experiment.get_absolute_url }}">{{ animal.experiment }}</a>{% if animal.exp_group %}, группа «{{ animal.exp_group }}»{% endif %}{% if animal.experiment_date %} с {{ animal.experiment_date|date:"d.m.Y" }}{% endif %}{% else %}На линии{% endif %}</dd>
       {% if animal.ear_mark %}<dt>Ушная метка</dt><dd>{{ animal.ear_mark }}</dd>{% endif %}
       {% if animal.cull_date and animal.experiment %}<dt>Вывести по плану</dt><dd>{{ animal.cull_date|date:"d.m.Y" }}</dd>{% endif %}
       {% if animal.mating_date %}<dt>Ссажены</dt><dd>{{ animal.mating_date|date:"d.m.Y" }}</dd>{% endif %}
-      {% if animal.origin %}<dt>Происхождение</dt><dd>{{ animal.origin }}</dd>{% endif %}
+      {% if animal.source %}<dt>Источник</dt><dd>{{ animal.source }}</dd>{% endif %}
       {% if animal.comment %}<dt id="animal-comment">Комментарий</dt><dd>{{ animal.comment|linebreaksbr }}</dd>{% endif %}
       {% if animal.status == 'archived' %}<dt>Выбытие</dt><dd>{{ animal.death_date|date:"d.m.Y" }} – {{ animal.get_death_cause_display }}{% if animal.death_note %}: {{ animal.death_note }}{% endif %}</dd>{% endif %}
     </dl>
@@ -97,8 +103,8 @@
     <h2 id="pedigree-title">Родословная</h2>
     {% if has_older_ancestors %}
       <button type="button" class="btn secondary" data-pedigree-toggle aria-controls="pedigree-tree" aria-expanded="true" hidden>
-        <span data-pedigree-show>Показать прабабушек и прадедушек</span>
-        <span data-pedigree-hide hidden>Скрыть прабабушек и прадедушек</span>
+        <span data-pedigree-show>Показать дальних предков</span>
+        <span data-pedigree-hide hidden>Скрыть дальних предков</span>
       </button>
       <script src="{% static 'vivarium/pedigree.js' %}" defer></script>
     {% endif %}
@@ -108,12 +114,13 @@
   {% endif %}
   {% if pedigree.parents %}
     <div class="pedigree-board">
-      <div class="pedigree-diagram" id="pedigree-tree">
+      <div class="pedigree-diagram{% if has_fourth_generation %} pedigree-diagram-extended{% endif %}" id="pedigree-tree">
         <div class="pedigree-generations" aria-hidden="true">
           <span></span>
           <span>Родители</span>
           {% if has_grandparents %}<span>Бабушки и дедушки</span>{% endif %}
           {% if has_older_ancestors %}<span data-pedigree-older>Прабабушки и прадедушки</span>{% endif %}
+          {% if has_fourth_generation %}<span data-pedigree-older>Прапрабабушки и прапрадедушки</span>{% endif %}
         </div>
         <ul class="pedigree-chart" role="list">
           {% include "vivarium/_tree.html" with node=pedigree %}

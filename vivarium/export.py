@@ -1,8 +1,7 @@
 """Таблица по клеткам для просмотра с телефона: её выкладывают на Яндекс-диск.
 
-Цвета как в ручном реестре и в программе: красная клетка — срочное оповещение (травма, болезнь,
-просроченный срок), оранжевая — внимание (агрессия, нет помёта), розовая — беременная самка,
-жёлтая — клетка для размножения, голубая — эксперимент.
+Красная клетка — срочное оповещение (травма, болезнь, просроченный срок), оранжевая — внимание
+(агрессия, нет помёта), розовая — беременная самка, бирюзовая — размножение, голубая — эксперимент.
 """
 
 from collections import defaultdict
@@ -18,17 +17,17 @@ from .alerts import compute_alerts
 from .models import Animal, Cage, Species
 
 HEADERS = [
-    "Клетка", "Номер", "Пол", "Кол-во", "Линия", "GFP", "Дата рождения", "Возраст",
+    "Клетка", "Номер", "Пол", "Кол-во", "Линия", "Признаки", "Дата рождения", "Возраст",
     "Родители", "Ссаживание", "Эксперимент", "Отметки", "Оповещения", "Комментарий", "Заметки",
 ]
-WIDTHS = [9, 9, 5, 7, 14, 10, 13, 22, 14, 12, 14, 18, 40, 30, 40]
+WIDTHS = [9, 9, 5, 7, 14, 24, 13, 22, 14, 12, 14, 18, 40, 30, 40]
 NOTES_SHOWN = 3  # последних заметок в ячейке
 
 FILL = {
     "danger": PatternFill("solid", fgColor="F4B6B4"),
     "warn": PatternFill("solid", fgColor="FBD9A0"),
     "pregnant": PatternFill("solid", fgColor="F9D5E7"),
-    "breeding": PatternFill("solid", fgColor="FFF0B3"),
+    "breeding": PatternFill("solid", fgColor="C7E9DB"),
     "experiment": PatternFill("solid", fgColor="DCE6FA"),
 }
 HEADER_FILL = PatternFill("solid", fgColor="E1E9E9")
@@ -106,7 +105,9 @@ def cage_table_xlsx(today=None):
             ws.column_dimensions[ws.cell(row=2, column=col).column_letter].width = width
         ws.freeze_panes = "B3"
 
-        cages = Cage.objects.filter(species=species).prefetch_related("animals__strain", "animals__mother", "animals__father", "animals__experiment", "animals__notes", "notes")
+        cages = Cage.objects.filter(species=species).prefetch_related(
+            "animals__strain__trait_1", "animals__strain__trait_2", "animals__mother", "animals__father", "animals__experiment", "animals__notes", "notes",
+        )
         rows = []
         for cage in cages:
             animals = [a for a in cage.animals.all() if a.status == Animal.Status.ALIVE]
@@ -123,7 +124,7 @@ def cage_table_xlsx(today=None):
                     a.get_sex_display(),
                     a.count,
                     a.strain.name,
-                    a.get_gfp_display() if a.gfp != Animal.Gfp.NA else "",
+                    a.trait_text(),
                     a.birth_date,
                     a.age_display(today),
                     parents(a),
@@ -137,7 +138,7 @@ def cage_table_xlsx(today=None):
                 row = ws.max_row
                 for col in (7, 10):
                     ws.cell(row=row, column=col).number_format = "DD.MM.YYYY"
-                for col in (13, 15):
+                for col in (6, 13, 15):
                     ws.cell(row=row, column=col).alignment = Alignment(wrap_text=True, vertical="top")
                 if fill:
                     ws.cell(row=row, column=1).fill = fill
@@ -183,13 +184,13 @@ ANIMAL_COLUMNS = [
     ("Пол", 5, lambda a, t: a.get_sex_display()),
     ("Кол-во", 7, lambda a, t: a.count),
     ("Линия", 13, lambda a, t: a.strain.name),
-    ("GFP", 10, lambda a, t: a.get_gfp_display() if a.gfp != Animal.Gfp.NA else ""),
+    ("Признаки", 24, lambda a, t: a.trait_text()),
     ("Дата рождения", 13, lambda a, t: a.birth_date),
     ("Мать", 20, lambda a, t: _animal_ref(a.mother)),
     ("ID матери", 9, lambda a, t: a.mother_id),
     ("Отец", 20, lambda a, t: _animal_ref(a.father)),
     ("ID отца", 8, lambda a, t: a.father_id),
-    ("Происхождение", 16, lambda a, t: a.origin),
+    ("Происхождение", 16, lambda a, t: a.source),
 ]
 ALIVE_COLUMNS = ANIMAL_COLUMNS[:3] + [("Клетка", 9, lambda a, t: a.cage.label if a.cage else "")] + ANIMAL_COLUMNS[3:] + [
     ("Возраст", 22, lambda a, t: a.age_display(t)),
@@ -261,7 +262,7 @@ def registry_xlsx(today=None):
     from .models import Event, Experiment, Note
 
     today = today or date.today()
-    animals = Animal.objects.select_related("strain", "cage", "mother", "father", "experiment")
+    animals = Animal.objects.select_related("strain__trait_1", "strain__trait_2", "cage", "mother", "father", "experiment")
     stamp = f"на {today:%d.%m.%Y}"
     wb = Workbook()
     wb.remove(wb.active)

@@ -3,9 +3,12 @@
     'abcehkmoptx'['авсенкмортх'.indexOf(letter)]
   ));
 
-  for (const select of document.querySelectorAll('select')) {
-    if (select.disabled || select.multiple || select.size > 1 || !select.id || !select.options.length) continue;
-    if (!select.hasAttribute('data-searchable-select') && select.options.length < 10) continue;
+  document.querySelectorAll('select').forEach(enhance);
+  document.addEventListener('vivalab:form-row-added', event => event.target.querySelectorAll('select').forEach(enhance));
+
+  function enhance(select) {
+    if (select.disabled || select.multiple || select.size > 1 || !select.id || !select.options.length) return;
+    if (!select.hasAttribute('data-searchable-select') && select.options.length < 10) return;
     const id = select.id;
     const input = document.createElement('input');
     const field = document.createElement('span');
@@ -15,6 +18,7 @@
       const item = document.createElement('span');
       item.id = `${id}-choice-${index}`;
       item.setAttribute('role', 'option');
+      if (option.hasAttribute('data-create-cage')) item.classList.add('select-create-cage');
       const text = option.text.trim();
       const unavailable = option.hasAttribute('data-unavailable');
       const displayText = !option.value && (!text || /^-+$/.test(text)) ? 'Не выбрано' : text;
@@ -115,7 +119,7 @@
       const search = key(query.trim());
       const words = search.split(/\s+/);
       const compactQuery = words.join('');
-      matches = options;
+      matches = options.filter(({ option }) => !option.hidden);
       if (search) {
         const rank = ({ label, text }) => {
           if (label === compactQuery || text === search) return 0;
@@ -123,7 +127,7 @@
           if (label.includes(compactQuery)) return 2;
           return 3;
         };
-        matches = options.filter(({ label, text }) => label.includes(compactQuery) || words.every(word => text.includes(word)));
+        matches = matches.filter(({ label, text }) => label.includes(compactQuery) || words.every(word => text.includes(word)));
         matches.sort((a, b) => Number(a.unavailable) - Number(b.unavailable) || rank(a) - rank(b));
       }
       results.replaceChildren(...matches.map(({ option, item }) => {
@@ -139,6 +143,7 @@
         results.append(empty);
       }
       results.hidden = false;
+      results.scrollTop = 0;
       position();
       window.addEventListener('resize', position);
       window.addEventListener('scroll', position, true);
@@ -186,6 +191,7 @@
       input.focus();
       input.reportValidity();
     });
+    select.addEventListener('change', restore);
     select.form?.addEventListener('reset', () => setTimeout(() => {
       input.setCustomValidity('');
       input.removeAttribute('aria-invalid');

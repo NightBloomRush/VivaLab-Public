@@ -1,0 +1,57 @@
+{% extends "vivarium/base.html" %}
+{% block title %}Признаки линий{% endblock %}
+{% block section_name %}Справочники{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'dictionaries' %}">{% include "vivarium/_icon.html" with name="arrow" %} Справочники</a>
+<div class="page-heading"><h1>Признаки линий</h1></div>
+
+{% if not trait and traits %}
+<p class="muted small">Нажмите название, чтобы изменить или удалить признак.</p>
+<div class="table-wrap">
+  <table>
+    <thead><tr><th>Признак</th><th>Скрещивание (+ × +)</th><th>Подсадка (+ × +)</th></tr></thead>
+    <tbody>
+      {% for item in traits %}
+      <tr>
+        <td><a href="{% url 'trait_edit' item.pk %}">{{ item.name }}</a>{% if item.opposite_sex_only %}<br><small>Только разный пол</small>{% endif %}</td>
+        <td>{{ item.get_pairing_display }}</td><td>{{ item.get_housing_display }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+<div class="panel form-panel">
+  <h2>{% if trait %}Изменить «{{ trait }}»{% else %}Добавить признак{% endif %}</h2>
+  <p class="muted">Правила действуют, когда у двух записей общий признак со значением «+». Чтобы применять их только к паре самки и самца, отметьте галочку.</p>
+  <form method="post">
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    {% for field in form %}
+      {% if field.widget_type == 'checkbox' %}
+        <p><label>{{ field }} {{ field.label }}</label>{% if field.help_text %}<br><span class="muted small">{{ field.help_text }}</span>{% endif %}{{ field.errors }}</p>
+      {% else %}
+        <p>{{ field.label_tag }} {{ field }}{{ field.errors }}</p>
+      {% endif %}
+    {% endfor %}
+    <button class="btn">{% if trait %}Сохранить{% else %}Добавить{% endif %}</button>
+    {% if trait %}<a class="btn secondary" href="{% url 'trait_settings' %}">Отмена</a>{% endif %}
+  </form>
+  <p class="muted small">Назначьте признак нужным линиям в <a href="{% url 'dictionaries' %}">справочнике линий</a>.</p>
+</div>
+{% if trait %}
+<div class="panel form-panel" style="margin-top:16px">
+  <h2>Удаление признака</h2>
+  {% if trait_strains %}
+    <p class="muted">В настройках этих линий выберите «Без признака» и сохраните изменения.</p>
+    <ul>{% for strain in trait_strains %}<li><a href="{% url 'strain_edit' strain.pk %}">{{ strain }}</a></li>{% endfor %}</ul>
+  {% else %}
+    <p class="muted">Удаление сотрёт и все записанные значения этого признака.</p>
+    <form method="post" action="{% url 'trait_delete' trait.pk %}" onsubmit="return confirm('Удалить признак «{{ trait|escapejs }}» и все его значения?')">
+      {% csrf_token %}<button class="btn danger">Удалить признак</button>
+    </form>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}

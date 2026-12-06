@@ -2,38 +2,43 @@
 
 from django.db import transaction
 
-from .models import Animal, Species
+from .models import Animal, Trait
 
-GFP_CARRIERS = {Animal.Gfp.POSITIVE, Animal.Gfp.MIXED, Animal.Gfp.UNKNOWN}
+POSSIBLE_TRAIT_VALUES = {Animal.Gfp.POSITIVE, Animal.Gfp.MIXED, Animal.Gfp.UNKNOWN}
 
 
 class BirthUnavailable(Exception):
     """У записи больше нет действующей отметки беременности."""
 
 
+def _line_has_preferred_trait(animal):
+    return any(
+        trait.birth_policy == Trait.BirthPolicy.LINE and animal.recorded_trait_value(trait) in POSSIBLE_TRAIT_VALUES
+        for trait in animal.strain.traits()
+    )
+
+
 def litter_strain(mother, father):
-    """Линия помёта. У GFP × C57Bl6 — линия родителя-носителя GFP, иначе линия матери."""
-    if father is None or father.strain_id == mother.strain_id:
-        return mother.strain
-    if father.gfp in GFP_CARRIERS and mother.gfp not in GFP_CARRIERS:
+    """Линия отца применяется, если только у него сработало правило признака."""
+    if (
+        father and father.strain_id != mother.strain_id
+        and _line_has_preferred_trait(father) and not _line_has_preferred_trait(mother)
+    ):
         return father.strain
     return mother.strain
 
 
-def litter_gfp(mother, father):
-    """GFP помёта до проверки фонариком: «не определён», если GFP мог передаться; иначе GFP−."""
-    if mother.species != Species.MOUSE:
-        return Animal.Gfp.NA
-    parents = [mother.gfp] + ([father.gfp] if father else [])
-    if all(g == Animal.Gfp.NA for g in parents) and father is not None:
-        return Animal.Gfp.NA
-    if father is None or any(g in GFP_CARRIERS for g in parents):
+def litter_trait_value(trait, mother, father):
+    if trait.birth_policy == Trait.BirthPolicy.UNKNOWN or father is None:
         return Animal.Gfp.UNKNOWN
-    return Animal.Gfp.NEGATIVE
+    parents = [parent.recorded_trait_value(trait) for parent in (mother, father) if trait in parent.strain.traits()]
+    if parents and all(value == Animal.Gfp.NEGATIVE for value in parents):
+        return Animal.Gfp.NEGATIVE
+    return Animal.Gfp.UNKNOWN
 
 
 @transaction.atomic
-def register_birth(mother, father, birth_date, alive, dead, label):
+def register_birth(mother, father, birth_date, alive, dead, label, *, strain=None):
     """Записать роды: живые — помёт в клетке матери, погибшие — сразу в архив. Отметка беременности снимается.
 
     Возвращает (помёт или None, запись погибших или None).
@@ -44,16 +49,25 @@ def register_birth(mother, father, birth_date, alive, dead, label):
     if not updated:
         raise BirthUnavailable
 
-    common = dict(
-        sex=Animal.Sex.UNKNOWN, birth_date=birth_date, strain=litter_strain(mother, father),
-        gfp=litter_gfp(mother, father), mother=mother, father=father,
-    )
-    litter = Animal.objects.create(label=label, count=alive, cage=mother.cage, **common) if alive else None
+    strain = strain or litter_strain(mother, father)
+    traits = [(trait, litter_trait_value(trait, mother, father)) for trait in strain.traits()]
+    common = dict(label=label, sex=Animal.Sex.UNKNOWN, birth_date=birth_date, strain=strain, mother=mother, father=father, cage=mother.cage)
+    litter = Animal(count=alive, **common) if alive else None
     lost = None
     if dead:
-        lost = Animal.objects.create(
-            label=label, count=dead, cage=mother.cage, status=Animal.Status.ARCHIVED, death_date=birth_date,
+        lost = Animal(
+            count=dead, status=Animal.Status.ARCHIVED, death_date=birth_date,
             death_cause=Animal.Cause.UNKNOWN, death_note="погибли при родах или в первые дни", **common,
         )
+    for record in (litter, lost):
+        if record is not None:
+            for trait, value in traits:
+                record.store_trait_value(trait, value)
+            record.save()
+    members = [record for record in (litter, lost) if record is not None]
+    litter_id = members[0].pk
+    Animal.objects.filter(pk__in=[record.pk for record in members]).update(litter_id=litter_id)
+    for record in members:
+        record.litter_id = litter_id
     mother.pregnant = False
     return litter, lost

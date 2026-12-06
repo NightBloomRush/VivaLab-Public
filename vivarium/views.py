@@ -10,31 +10,39 @@ from django.db import models, transaction
 from django.db.models import prefetch_related_objects
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
 from django.utils.crypto import constant_time_compare
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from accounts.roles import admin_required, can_edit, display_name, editor_required
 
 from . import history
-from .alerts import INBREEDING_CATEGORY, compute_alerts, inbreeding_alerts
+from .alerts import INBREEDING_CATEGORY, MATING_DATE_CATEGORY, WITHOUT_CAGE_CATEGORY, compute_alerts, inbreeding_alerts
 from .births import BirthUnavailable, register_birth
 from .export import registry_filename, registry_xlsx
-from .finder import paired_cages, pick_animals, search, search_key, suggest_partners
+from .finder import filter_trait, paired_cages, pick_animals, search, search_key, suggest_partners
 from .forms import (
-    AnimalExperimentForm, AnimalForm, AnimalHatForm, AnimalMarksForm, ArchiveFilterForm, BirthForm, CageForm, CageMarksForm,
-    CustomAlertForm, ExperimentCullForm, ExperimentForm, GroupPlanForm, LitterFormSet, MoveForm, NoteForm, PairForm,
-    PartnerForm, PickForm,
-    RegistryDatabaseForm, RegistryFilterForm, RemoveForm, RestoreAnimalForm, StrainForm, TransferConfirmForm, TransferPlanForm,
-    ear_mark_suggestions, group_suggestions, litter_initial, prepare_pair_choices,
+    AnimalExperimentForm, AnimalForm, AnimalHatForm, AnimalMarksForm, AnimalSourceForm, ArchiveFilterForm, BirthForm,
+    BreedingCagePrefixForm, CageAnimalChoiceForm,
+    CageForm, CageMarksForm, CustomAlertForm, ExperimentCullForm, ExperimentForm, GroupPlanForm, HousingRiskForm,
+    LitterFormSet, MoveForm, NoteForm, NotificationParametersForm, PairForm, PartnerForm, PickForm,
+    RegistryDatabaseForm, RegistryFilterForm, RemoveForm, RestoreAnimalForm, StrainForm, TraitForm, TransferConfirmForm, TransferPlanForm,
+    cages_for_housing, ear_mark_suggestions, group_suggestions, litter_initial, prepare_pair_choices, save_trait_fields,
 )
 from .history import record
-from .kinship import ancestor_name, kinship
-from .models import Animal, Cage, CustomAlert, Event, Experiment, Highlight, Note, Species, Strain, TransferPlan
+from .housing import HousingConfirmation, target_key
+from .kinship import ancestor_name
+from .models import (
+    Animal, AnimalSource, BreedingCagePrefix, Cage, CustomAlert, Event, Experiment, Highlight, HousingRisk, HousingRiskPermission,
+    Note, NotificationParameter, Species, Strain, Trait, TransferPlan,
+)
+from .notification_parameters import NOTIFICATION_SECTIONS, PARAMETERS, NotificationThresholds, Parameter, display_value
 from .registry_database import RegistryImportError, import_registry_database
-from .rules import Verdict, assess_pair, check_move, has_blocks, has_warnings, parent_map
+from .rules import Verdict, assess_pair, check_move, parent_map, record_kinship
 from .summary import AGE_BANDS, DEFAULT_PERIOD, NO_AGE, PERIODS, build_summary
 
-PEDIGREE_DEPTH = 3
+PEDIGREE_DEPTH = 4
 HISTORY_ON_CARD = 15  # последних событий на карточке клетки и животного
 HISTORY_PAGE = 300  # событий на странице «История»
 
@@ -61,7 +69,7 @@ def cage_list(request):
     empty_cages = []
     for species, title in Species.choices:
         cages = []
-        for cage in Cage.objects.filter(species=species).prefetch_related("animals__strain", "animals__experiment", "notes"):
+        for cage in Cage.objects.filter(species=species).prefetch_related("animals__strain__trait_1", "animals__strain__trait_2", "animals__experiment", "notes"):
             animals = [a for a in cage.animals.all() if a.status == Animal.Status.ALIVE]
             if not animals:
                 empty_cages.append(cage)
@@ -84,17 +92,22 @@ def cage_list(request):
             )
         cages.sort(key=lambda c: (not c["cage"].is_breeding, bool(c["experiments"]), c["cage"].label))
         sections.append({"species": species, "title": title, "cages": cages, "animals": sum(c["total"] for c in cages)})
-    top = [a for a in alerts if a.level == "danger"]
+    without_cage = [a.animal for a in alerts if a.category == WITHOUT_CAGE_CATEGORY]
+    without_cage_total = sum(animal.count for animal in without_cage)
+    top = [a for a in alerts if a.level == "danger" and a.category != WITHOUT_CAGE_CATEGORY][:3]
     onboarding_cookie = f"{settings.SESSION_COOKIE_NAME}_intro"
     show_intro = onboarding_cookie not in request.COOKIES
     response = render(request, "vivarium/cage_list.html", {
         "sections": sections,
         "empty_cages": empty_cages,
         "top_alerts": top,
-        "total_animals": sum(s["animals"] for s in sections),
+        "without_cage": without_cage,
+        "without_cage_total": without_cage_total,
+        "total_animals": sum(s["animals"] for s in sections) + without_cage_total,
         "total_cages": sum(len(s["cages"]) for s in sections),
         "breeding_cages": sum(c["cage"].is_breeding for s in sections for c in s["cages"]),
         "show_intro": show_intro,
+        "allow_mixed_species": can_edit(request.user) and HousingRisk.MIXED_SPECIES in HousingRiskPermission.allowed(),
         **nav_context(alerts),
     })
     if show_intro:
@@ -106,7 +119,7 @@ def cage_detail(request, pk):
     cage = get_object_or_404(Cage, pk=pk)
     all_alerts = compute_alerts()
     alerts = [a for a in all_alerts if a.cage and a.cage.pk == cage.pk]
-    animals = cage.animals.filter(status=Animal.Status.ALIVE).select_related("strain", "mother", "father", "experiment")
+    animals = cage.animals.filter(status=Animal.Status.ALIVE).select_related("strain__trait_1", "strain__trait_2", "mother", "father", "experiment")
     form = CageMarksForm(instance=cage)
     return render(request, "vivarium/cage_detail.html", {
         "cage": cage,
@@ -125,9 +138,10 @@ def cage_detail(request, pk):
 
 @editor_required
 @require_POST
+@transaction.atomic
 def cage_marks(request, pk):
     """Отметки состояния клетки (травма, болезнь, агрессия) и беременность самок в ней."""
-    cage = get_object_or_404(Cage, pk=pk)
+    cage = get_object_or_404(Cage.objects.select_for_update(), pk=pk)
     form = CageMarksForm(request.POST, instance=cage)
     if not form.is_valid():
         messages.error(request, "Отметки не сохранены: " + "; ".join(e for errs in form.errors.values() for e in errs))
@@ -196,7 +210,7 @@ def build_tree(animal, seen, generation=0, slot_sex=None):
 
 
 def animal_detail(request, pk, *, marks_form=None, hat_form=None):
-    animal = get_object_or_404(Animal.objects.select_related("cage", "strain", "mother", "father", "experiment"), pk=pk)
+    animal = get_object_or_404(Animal.objects.select_related("cage", "strain__trait_1", "strain__trait_2", "mother", "father", "experiment"), pk=pk)
     if animal.status == Animal.Status.ALIVE and can_edit(request.user):
         if marks_form is None:
             marks_form = AnimalMarksForm(instance=animal)
@@ -205,6 +219,7 @@ def animal_detail(request, pk, *, marks_form=None, hat_form=None):
     seen = Counter()
     pedigree = build_tree(animal, seen)
     grandparents = [node for parent in pedigree["parents"] for node in parent["parents"]]
+    great_grandparents = [node for grandparent in grandparents for node in grandparent["parents"]]
     repeated = {k for k, v in seen.items() if v > 1}
 
     relatives_archived = []
@@ -214,12 +229,18 @@ def animal_detail(request, pk, *, marks_form=None, hat_form=None):
         for other in Animal.objects.filter(status=Animal.Status.ARCHIVED).exclude(pk=animal.pk).select_related("strain"):
             if other.strain.species != animal.species:
                 continue
-            k = kinship(animal.pk, other.pk, parents, sexes=(animal.sex, other.sex))
+            k = record_kinship(animal, other, parents)
             if k.level == "close":
                 relatives_archived.append({"a": other, "k": k})
 
     alerts = compute_alerts(parents=parents)
     inbreeding_alert = next((a for a in alerts if a.category == INBREEDING_CATEGORY and a.animal.pk == animal.pk), None)
+    male_cage_id = animal.cage_id if animal.status == Animal.Status.ALIVE and animal.sex == Animal.Sex.MALE else None
+    card_alerts = [
+        a for a in alerts
+        if (a.category == WITHOUT_CAGE_CATEGORY and a.animal.pk == animal.pk)
+        or (a.category == MATING_DATE_CATEGORY and (a.animal.pk == animal.pk or a.cage.pk == male_cage_id))
+    ]
     if animal.status != Animal.Status.ALIVE:
         inbreeding_alert = next(iter(inbreeding_alerts([animal], parents)), None)
     inbreeding_paths = []
@@ -237,10 +258,12 @@ def animal_detail(request, pk, *, marks_form=None, hat_form=None):
             "hat_form": hat_form,
             "pedigree": pedigree,
             "has_grandparents": bool(grandparents),
-            "has_older_ancestors": any(node["parents"] for node in grandparents),
+            "has_older_ancestors": bool(great_grandparents),
+            "has_fourth_generation": any(node["parents"] for node in great_grandparents),
             "repeated": repeated,
             "inbreeding_alert": inbreeding_alert,
             "inbreeding_paths": inbreeding_paths,
+            "card_alerts": card_alerts,
             "custom_alerts": animal.custom_alerts.all(),
             "siblings": animal.siblings().select_related("cage"),
             "children": animal.children().select_related("cage"),
@@ -265,7 +288,12 @@ def animal_marks(request, pk):
             changes = mark_changes(form)
             if "pregnant" in form.cleaned_data and animal.pregnant != form.initial["pregnant"]:
                 changes.append("беременна" if animal.pregnant else "отметка беременности снята")
-            updated_fields = [name for name, value in form.cleaned_data.items() if form.initial[name] != value]
+            trait_names = [trait.field_name for trait in form.traits]
+            trait_changes = history.describe_changes(form, skip=set(form.fields) - set(trait_names))
+            if trait_changes:
+                changes.append(trait_changes)
+            updated_fields = [name for name, value in form.cleaned_data.items() if name not in trait_names and form.initial[name] != value]
+            updated_fields += save_trait_fields(animal, form.cleaned_data, form.traits)
             if updated_fields:
                 animal.save(update_fields=updated_fields)
             if changes:
@@ -293,7 +321,7 @@ def animal_hat(request, pk):
 
 def relationship_diagrams(pair, paths, endpoint_labels, endpoint_genitives):
     endpoints = {animal.pk: animal for animal in pair}
-    path_ids = {pk for path_pair in paths for path in path_pair for pk in path}
+    path_ids = {pk for path_pair in paths for path in path_pair for pk in path if pk > 0}
     animals = Animal.objects.in_bulk(path_ids - endpoints.keys())
     animals.update(endpoints)
 
@@ -301,6 +329,8 @@ def relationship_diagrams(pair, paths, endpoint_labels, endpoint_genitives):
     for path_pair in paths:
         ancestor = animals.get(path_pair[0][-1])
         role = "Общий предок"
+        if path_pair[0][-1] < 0:
+            role = "Общий отец помёта" if path_pair[0][-1] % 2 else "Общая мать помёта"
         branches = []
         for side, path in enumerate(path_pair):
             if len(path) == 1:
@@ -335,12 +365,13 @@ def pair_check(request):
         form = PairForm(request.GET if checking_pair else None, initial=selected)
         if form.is_valid():
             pair = (form.cleaned_data["female"], form.cleaned_data["male"])
-            verdicts, relationship = assess_pair(*pair)
+            verdicts, relationship = assess_pair(*pair, permitted=HousingRiskPermission.allowed())
             if relationship and relationship.closest_paths:
                 pedigree_paths = relationship_diagrams(
                     pair, relationship.closest_paths, ("Самка пары", "Самец пары"), ("самки", "самца"),
                 )
-            result_level = "block" if has_blocks(verdicts) else "warn" if has_warnings(verdicts) else "ok"
+            severity = {v.level for v in verdicts}
+            result_level = next((level for level in ("block", "critical", "warn") if level in severity), "ok")
             source = next((a for a in pair if str(a.pk) == request.GET.get("animal")), None)
         mode = "auto" if source else "manual"
     else:
@@ -369,7 +400,9 @@ def split(animal, count):
     if count >= animal.count:
         return animal
     animal.count -= count
-    animal.save(update_fields=["count"])
+    if animal.litter_id is None:
+        animal.litter_id = animal.pk
+    animal.save(update_fields=["count", "litter_id"])
     part = Animal.objects.get(pk=animal.pk)
     part.pk = None
     part.count = count
@@ -377,100 +410,131 @@ def split(animal, count):
     return part
 
 
-def _housing_confirmation(animal, placement, verdicts):
-    """Подтверждение высокого риска действует для показанного варианта размещения."""
-    risks = [v.text for v in verdicts if v.level == "danger"]
-    if not risks or has_blocks(verdicts):
-        return ""
-    value = dumps([animal.pk, animal.cage_id, animal.count, placement, risks])
-    return Signer(salt="vivarium.housing").signature(value)
+def request_mating_date_review(placed):
+    """При новом ссаживании попросить проверить уже указанные даты у самок."""
+    cage = placed.cage
+    if cage is None or not cage.is_breeding:
+        return
+    occupants = cage.alive_animals().filter(strain__species=placed.species)
+    females = occupants.filter(sex=Animal.Sex.FEMALE, mating_date__isnull=False)
+    if placed.sex == Animal.Sex.MALE:
+        females.update(mating_date_review_at=timezone.now())
+    elif placed.sex == Animal.Sex.FEMALE and placed.mating_date and occupants.filter(sex=Animal.Sex.MALE).exists():
+        females.filter(pk=placed.pk).update(mating_date_review_at=timezone.now())
+
+
+@editor_required
+@require_safe
+def cage_add_animal(request, pk):
+    cage = get_object_or_404(Cage, pk=pk)
+    form = CageAnimalChoiceForm(
+        request.GET if "animal" in request.GET else None, cage=cage, permitted=HousingRiskPermission.allowed(),
+    )
+    if form.is_valid():
+        animal = form.cleaned_data["animal"]
+        return redirect(reverse("cage_move_animal", args=[cage.pk, animal.pk], query={"source": animal.cage_id or ""}))
+    return render(request, "vivarium/cage_add_animal.html", {
+        "cage": cage, "form": form, "has_animals": form.fields["animal"].queryset.exists(), **nav_context(),
+    })
 
 
 @editor_required
 @transaction.atomic
-def animal_move(request, pk):
+def animal_move(request, pk, cage_pk=None):
     is_post = request.method == "POST"
     animals = Animal.objects.select_for_update() if is_post else Animal.objects.all()
-    animal = get_object_or_404(animals, pk=pk, status=Animal.Status.ALIVE)
+    choose_url = reverse("cage_add_animal", args=[cage_pk]) if cage_pk is not None else ""
+    animal = animals.filter(pk=pk, status=Animal.Status.ALIVE).first()
+    if animal is None:
+        if not choose_url:
+            raise Http404
+        messages.warning(request, "Животное больше недоступно. Выберите другое.")
+        return redirect(choose_url)
+    permitted = HousingRiskPermission.allowed()
     destination = None
-    raw_target = request.GET.get("target")
+    raw_target = str(cage_pk) if choose_url else request.GET.get("target")
     if raw_target is not None:
-        if animal.cage_id is None or request.GET.get("source") != str(animal.cage_id):
-            messages.warning(request, "Животные уже в другой клетке. Выберите их заново.")
-            return redirect("cage_list")
+        if (not choose_url and animal.cage_id is None) or request.GET.get("source") != str(animal.cage_id or ""):
+            messages.warning(request, "Место размещения изменилось. Выберите животное заново.")
+            return redirect(choose_url or "cage_list")
         if raw_target.isascii() and raw_target.isdecimal() and len(raw_target) <= 19:
-            destination = Cage.objects.filter(pk=raw_target, species=animal.species).exclude(pk=animal.cage_id).first()
+            destination = cages_for_housing(animal.species, permitted).filter(pk=raw_target).exclude(pk=animal.cage_id).first()
         if destination is None:
             messages.warning(request, "Клетка назначения недоступна. Выберите другую.")
-            return redirect("animal_move", pk=pk)
+            return redirect(choose_url or reverse("animal_move", args=[pk]))
         if is_post and request.POST.get("available") != str(animal.count):
             messages.warning(request, "Количество животных изменилось. Проверьте его и подтвердите перенос снова.")
             return redirect(request.get_full_path())
-    form = MoveForm(request.POST if is_post else None, animal=animal, destination=destination)
+    form = MoveForm(request.POST if is_post else None, animal=animal, destination=destination, permitted=permitted)
     verdicts = []
-    risk_confirmation = ""
+    housing = None
     if form.is_valid():
         with transaction.atomic():
             d = form.cleaned_data
             cages = Cage.objects.select_for_update()
+            target, created = None, False
             if d["target"]:
                 target = get_object_or_404(cages, pk=d["target"].pk)
-                created = False
-            else:
+            elif d.get("new_cage"):
                 target, created = cages.get_or_create(
                     species=animal.species, label=d["new_cage"],
                 )
-            verdicts = check_move(animal, d["count"], target)
-            risk_confirmation = _housing_confirmation(animal, [target.pk, d["count"]], verdicts)
-            confirmed = d["confirm"] and (
-                not risk_confirmation or constant_time_compare(request.POST.get("confirm", ""), risk_confirmation)
-            )
-            if not has_blocks(verdicts) and (not has_warnings(verdicts) or confirmed):
+            if target is not None:
+                verdicts = check_move(animal, d["count"], target, permitted=permitted)
+            placement = [target_key(target, new=created), d["count"]]
+            housing = HousingConfirmation(request, animal, placement, verdicts)
+            if housing.accepted:
                 if created:
                     record(request, "Новая клетка", f"Клетка {target} добавлена при перемещении.", cages=[target])
                 source = animal.cage
                 part = split(animal, d["count"])
                 part.cage = target
                 part.save(update_fields=["cage"])
-                summary = f"{part}: клетка {source or 'без клетки'} → {target}."
-                if risk_confirmation:
-                    summary += " Риск драки подтверждён."
-                record(request, "Перемещение", summary, animals=[part, animal], cages=[source, target])
-                messages.success(request, f"{part} → клетка {target}.")
-                return redirect(target)
+                request_mating_date_review(part)
+                origin = f"клетка {source}" if source else "без клетки"
+                arrival = str(target) if target else "временно без клетки"
+                action = "Перемещение" if target else history.TEMPORARY_MOVE_ACTION
+                record(request, action, f"{part}: {origin} → {arrival}.{housing.history}",
+                       animals=[part, animal], cages=[source, target])
+                messages.success(request, f"{part} → {'клетка ' if target else ''}{arrival}.")
+                return redirect(target or part)
             if created:
                 transaction.set_rollback(True)
+    back_url = choose_url or (reverse("cage_list") if destination else animal.get_absolute_url())
     return render(
         request,
         "vivarium/move.html",
         {
             "animal": animal, "form": form, "destination": destination, "verdicts": verdicts,
-            "confirm": has_warnings(verdicts) and not has_blocks(verdicts),
-            "risk_confirmation": risk_confirmation, **nav_context(),
+            "back_url": back_url, "from_cage": bool(choose_url),
+            "move_label": "Переместить" if animal.cage_id else "Поместить в клетку",
+            "housing": housing, "confirmation": housing.token if housing else "",
+            "allow_mixed_species": HousingRisk.MIXED_SPECIES in permitted, **nav_context(),
         },
     )
 
 
 @editor_required
+@transaction.atomic
 def animal_remove(request, pk):
-    animal = get_object_or_404(Animal, pk=pk, status=Animal.Status.ALIVE)
+    animals = Animal.objects.select_for_update() if request.method == "POST" else Animal.objects.all()
+    animal = get_object_or_404(animals, pk=pk, status=Animal.Status.ALIVE)
     form = RemoveForm(request.POST or None, animal=animal)
     if request.method == "POST" and form.is_valid():
         d = form.cleaned_data
         cage = animal.cage
-        with transaction.atomic():
-            part = split(animal, d["count"])
-            part.status = Animal.Status.ARCHIVED
-            part.death_date = d["death_date"]
-            part.death_cause = d["death_cause"]
-            part.death_note = d["death_note"]
-            part.save()
-            note = f": {part.death_note}" if part.death_note else ""
-            record(
-                request, "Выбытие",
-                f"{part} – в архив, {part.death_date:%d.%m.%Y}, {part.get_death_cause_display()}{note}.",
-                animals=[part, animal] if part.pk != animal.pk else [part], cages=[cage],
-            )
+        part = split(animal, d["count"])
+        part.status = Animal.Status.ARCHIVED
+        part.death_date = d["death_date"]
+        part.death_cause = d["death_cause"]
+        part.death_note = d["death_note"]
+        part.save()
+        note = f": {part.death_note}" if part.death_note else ""
+        record(
+            request, "Выбытие",
+            f"{part} – в архив, {part.death_date:%d.%m.%Y}, {part.get_death_cause_display()}{note}.",
+            animals=[part, animal] if part.pk != animal.pk else [part], cages=[cage],
+        )
         messages.success(request, f"{part} перенесено в архив.")
         return redirect(cage or part)
     return render(request, "vivarium/remove.html", {"animal": animal, "form": form, **nav_context()})
@@ -480,14 +544,17 @@ def animal_remove(request, pk):
 @transaction.atomic
 def animal_restore(request, pk):
     animal = get_object_or_404(Animal.objects.select_for_update(), pk=pk, status=Animal.Status.ARCHIVED)
-    form = RestoreAnimalForm(request.POST if request.method == "POST" else None, animal=animal)
+    permitted = HousingRiskPermission.allowed()
+    form = RestoreAnimalForm(request.POST if request.method == "POST" else None, animal=animal, permitted=permitted)
     verdicts = []
+    housing = None
     if form.is_valid():
         target = form.cleaned_data["cage"]
         if target is not None:
             target = get_object_or_404(Cage.objects.select_for_update(), pk=target.pk)
-            verdicts = check_move(animal, animal.count, target)
-        if not has_blocks(verdicts) and (not has_warnings(verdicts) or form.cleaned_data["confirm"]):
+            verdicts = check_move(animal, animal.count, target, permitted=permitted)
+        housing = HousingConfirmation(request, animal, target_key(target), verdicts)
+        if housing.accepted:
             old_cage = animal.cage
             previous = ", ".join(filter(None, (
                 animal.death_date.strftime("%d.%m.%Y") if animal.death_date else "",
@@ -498,13 +565,15 @@ def animal_restore(request, pk):
             animal.death_date = None
             animal.death_cause = animal.death_note = ""
             animal.save(update_fields=["status", "cage", "death_date", "death_cause", "death_note"])
+            request_mating_date_review(animal)
             destination = f"в клетку {target}" if target else "без клетки"
             note = f" Прежняя запись о выбытии: {previous}." if previous else ""
-            record(request, "Возврат из архива", f"{animal} – {destination}.{note}", animals=[animal], cages=[old_cage])
+            record(request, "Возврат из архива", f"{animal} – {destination}.{note}{housing.history}",
+                   animals=[animal], cages=[old_cage])
             messages.success(request, f"{animal} возвращено из архива.")
             return redirect(animal)
     return render(request, "vivarium/animal_restore.html", {
-        "animal": animal, "form": form, "verdicts": verdicts, "confirm": has_warnings(verdicts) and not has_blocks(verdicts),
+        "animal": animal, "form": form, "verdicts": verdicts, "housing": housing,
         **nav_context(),
     })
 
@@ -518,13 +587,13 @@ def archive(request):
     form = ArchiveFilterForm(request.GET or None)
     archived = (
         Animal.objects.filter(status=Animal.Status.ARCHIVED)
-        .select_related("strain", "mother", "father", "experiment")
+        .select_related("strain__trait_1", "strain__trait_2", "mother", "father", "experiment")
         .order_by("-death_date", "label", "pk")
     )
     cause = form.cleaned_data["cause"] if form.is_valid() else ""
     if cause:
         archived = archived.filter(death_cause=cause)
-    ancestors = Animal.objects.filter(status=Animal.Status.ANCESTOR).select_related("strain").order_by("strain__species", "label")
+    ancestors = Animal.objects.filter(status=Animal.Status.ANCESTOR).select_related("strain__trait_1", "strain__trait_2").order_by("strain__species", "label")
     return render(request, "vivarium/archive.html", {
         "archived": archived, "filter_form": form, "selected_cause": cause, "ancestors": ancestors, **nav_context(),
     })
@@ -536,7 +605,7 @@ REGISTRY_SORT = {
     "strain": ("Линия", "strain__name"),
     "sex": ("Пол", "sex"),
     "count": ("Кол-во", "count"),
-    "gfp": ("GFP", "gfp"),
+    "traits": ("Признаки",),
     "birth": ("Дата рождения", "birth_date"),
     "age": ("Возраст", "birth_date"),
     "parents": ("Родители", "mother__label", "father__label", "pedigree_raw"),
@@ -552,11 +621,14 @@ REGISTRY_SORT = {
 def animal_list(request):
     form = RegistryFilterForm(request.GET)
     animals = Animal.objects.filter(status=Animal.Status.ALIVE).select_related(
-        "cage", "strain", "mother", "father", "experiment",
+        "cage", "strain__trait_1", "strain__trait_2", "mother", "father", "experiment",
     )
     if form.is_valid():
         filters = form.cleaned_data
-        animals = animals.filter(**{key: filters[key] for key in ("cage", "strain", "sex", "gfp") if filters[key]})
+        animals = animals.filter(**{key: filters[key] for key in ("cage", "strain", "sex") if filters[key]})
+        if filters["gfp"]:
+            animals = filter_trait(animals, f"gfp:{filters['gfp']}")
+        animals = filter_trait(animals, filters["trait"])
         if filters["experiment"] == "line":
             animals = animals.filter(experiment__isnull=True)
         elif filters["experiment"]:
@@ -565,6 +637,8 @@ def animal_list(request):
         animals = animals.none()
 
     sort = request.GET.get("sort", "cage")
+    if sort in ("gfp", "-gfp"):
+        sort = sort.replace("gfp", "traits")
     key = sort.removeprefix("-")
     if key not in REGISTRY_SORT:
         sort = key = "cage"
@@ -574,6 +648,8 @@ def animal_list(request):
     reverse = descending != (key == "age")
     order = [field.desc(nulls_last=True) if reverse else field.asc(nulls_last=True) for field in order]
     animals = list(animals.order_by(*order, "label", "pk"))
+    if key == "traits":
+        animals.sort(key=lambda a: tuple(mark.display.casefold() for mark in a.visible_trait_marks()), reverse=descending)
     columns = [
         {
             "label": label,
@@ -594,7 +670,7 @@ OVERVIEW_COLUMNS = {
     "experiment": ("Эксперимент", "experiment__name", "exp_group"),
     "sex": ("Пол", "sex"),
     "count": ("Кол-во", "count"),
-    "strain": ("Линия и GFP", "strain__name", "gfp"),
+    "strain": ("Линия и признаки", "strain__name"),
     "birth": ("Рождение и возраст", "birth_date"),
     "pedigree": ("Родословная",),
     "mating": ("Ссаживание", "mating_date"),
@@ -608,7 +684,7 @@ def overview_matches(animal, query):
     if number in search_key(animal.label) or (animal.cage and number in search_key(animal.cage.label)):
         return True
     text = query.casefold()
-    fields = [animal.strain.name, animal.experiment_display(), animal.comment]
+    fields = [animal.strain.name, animal.trait_text(), animal.experiment_display(), animal.comment]
     if animal.status == Animal.Status.ARCHIVED:
         fields.extend((animal.get_death_cause_display(), animal.death_note))
     return any(text in value.casefold() for value in fields)
@@ -632,7 +708,7 @@ def overview_page(request):
         for field in OVERVIEW_COLUMNS[key][1:]
     ]
     animals = Animal.objects.filter(status=status).select_related(
-        "cage", "strain", "experiment",
+        "cage", "strain__trait_1", "strain__trait_2", "experiment",
         "mother__mother", "mother__father", "father__mother", "father__father",
     )
     if species:
@@ -728,9 +804,10 @@ def cage_create(request):
 @editor_required
 def cage_edit(request, pk):
     cage = get_object_or_404(Cage, pk=pk)
+    was_breeding = cage.is_breeding if request.method == "POST" else None
     form = CageForm(request.POST or None, instance=cage)
     if request.method == "POST" and form.is_valid():
-        old, was_breeding = form.initial["label"], cage_is_breeding(form.initial)
+        old = form.initial["label"]
         cage = form.save()
         changes = []
         if old != cage.label:
@@ -746,13 +823,10 @@ def cage_edit(request, pk):
     return render(request, "vivarium/cage_form.html", {"form": form, "cage": Cage.objects.get(pk=pk), **nav_context()})
 
 
-def cage_is_breeding(values):
-    return Cage(label=values["label"], breeding=values["breeding"]).is_breeding
-
-
 @editor_required
 def animal_create(request):
     initial = {}
+    permitted = HousingRiskPermission.allowed()
     raw_cage = request.GET.get("cage", "")
     cage = Cage.objects.filter(pk=raw_cage).first() if raw_cage.isdigit() else None
     if cage:
@@ -760,17 +834,22 @@ def animal_create(request):
         strain = Animal.objects.filter(cage=cage, status=Animal.Status.ALIVE).values_list("strain", flat=True).first()
         if strain:
             initial["strain"] = strain
-    form = AnimalForm(request.POST or None, initial=initial, creating=True)
+    form = AnimalForm(request.POST or None, initial=initial, creating=True, permitted=permitted,
+                      cage_species=cage.species if cage else "")
     verdicts = None
+    housing = None
     if request.method == "POST" and form.is_valid():
         target = form.target_cage()
         with transaction.atomic():
+            if target is not None and target.pk is not None:
+                target = get_object_or_404(Cage.objects.select_for_update(), pk=target.pk)
             # Сначала сохраняем без клетки: проверке родства нужна запись в базе.
             animal = form.save(commit=False)
             animal.cage = None
             animal.save()
-            verdicts = check_move(animal, animal.count, target) if target is not None else []
-            if has_blocks(verdicts) or (has_warnings(verdicts) and not form.cleaned_data["confirm"]):
+            verdicts = check_move(animal, animal.count, target, permitted=permitted) if target is not None else []
+            housing = HousingConfirmation(request, animal, target_key(target), verdicts, new=True)
+            if not housing.accepted:
                 transaction.set_rollback(True)
                 form.instance.pk = None
             else:
@@ -778,12 +857,17 @@ def animal_create(request):
                     target.save()
                 animal.cage = target
                 animal.save(update_fields=["cage"])
+                if animal.sex == Animal.Sex.MALE:
+                    request_mating_date_review(animal)
                 where = f", клетка {target}." if target else ", без клетки."
-                record(request, "Новая запись", f"Добавлено: {animal}{where}", animals=[animal])
+                source = f" Источник – {animal.source}." if animal.source else ""
+                record(request, "Новая запись", f"Добавлено: {animal}{where}{source}{housing.history}", animals=[animal])
                 messages.success(request, f"Добавлено: {animal}{where}")
                 return redirect(animal)
     return render(request, "vivarium/animal_form.html", {
-        "form": form, "animal": None, "verdicts": verdicts, "blocked": verdicts and has_blocks(verdicts), **nav_context(),
+        "form": form, "animal": None, "from_cage": cage, "verdicts": verdicts, "housing": housing,
+        "blocked": bool(housing and housing.blocked),
+        "allow_mixed_species": HousingRisk.MIXED_SPECIES in permitted, **nav_context(),
     })
 
 
@@ -793,14 +877,26 @@ def animal_edit(request, pk):
     animals = Animal.objects.select_for_update(of=("self",)) if request.method == "POST" else Animal.objects.all()
     animal = get_object_or_404(animals, pk=pk)
     values = [field.value_to_string(animal) for field in animal._meta.concrete_fields]
+    values += [animal.strain.trait_1_id, animal.strain.trait_2_id]
     version = Signer(salt="vivarium.animal.edit").signature(dumps(values))
     form = AnimalForm(request.POST if request.method == "POST" else None, instance=animal)
     stale = form.is_bound and not constant_time_compare(request.POST.get("version", ""), version)
     if stale:
         form.add_error(None, "Карточка изменилась. Откройте её заново и сверьте данные.")
     if request.method == "POST" and form.is_valid():
-        changes = history.describe_changes(form)
+        date_changed = "mating_date" in form.changed_data
+        date_confirmed = form.cleaned_data.get("confirm_mating_date")
+        changes = history.describe_changes(form, skip=("confirm_mating_date",))
+        if "strain" in form.changed_data:
+            active = {trait.field_name for trait in form.active_traits}
+            removed = [mark.display for mark in form.original_marks if mark.trait.field_name not in active]
+            if removed:
+                changes = "; ".join(filter(None, (changes, f"прежние признаки – {', '.join(removed)}")))
+        if date_changed or date_confirmed:
+            form.instance.mating_date_review_at = None
         animal = form.save()
+        if date_confirmed and not date_changed:
+            changes = "; ".join(filter(None, (changes, f"дата ссаживания {animal.mating_date:%d.%m.%Y} проверена")))
         if changes:
             record(request, "Правка", f"{animal.label}: {changes}.", animals=[animal])
         messages.success(request, f"Запись {animal.label} сохранена.")
@@ -815,14 +911,17 @@ def cage_composition_warnings(cage):
     """После правки пола или количества: не нарушен ли состав клетки. Правка разрешена — это исправление данных."""
     if cage is None:
         return []
-    alive = list(cage.alive_animals())
-    males = sum(a.count for a in alive if a.sex == Animal.Sex.MALE)
-    females = sum(a.count for a in alive if a.sex == Animal.Sex.FEMALE)
+    counts = Counter()
+    for animal in cage.alive_animals().select_related("strain"):
+        counts[animal.species, animal.sex] += animal.count
     out = []
-    if males > 1 and females:
-        out.append(f"В клетке {cage} самцов: {males}, и с ними самки. С самками может сидеть только один самец.")
-    if males and females and not cage.is_breeding:
-        out.append(f"В клетке {cage} самцы и самки вместе, а номер не начинается с «Б».")
+    for species in Species.values:
+        males = counts[species, Animal.Sex.MALE]
+        females = counts[species, Animal.Sex.FEMALE]
+        if males > 1 and females:
+            out.append(f"В клетке {cage} самцов: {males}, и с ними самки. С самками может сидеть только один самец.")
+        if males and females and not cage.is_breeding:
+            out.append(f"В клетке {cage} самцы и самки вместе, но клетка не отмечена для размножения.")
     return out
 
 
@@ -928,64 +1027,83 @@ def custom_alert_form(request, kind, pk, alert_pk=None):
 @editor_required
 @transaction.atomic
 def animal_split(request, pk):
-    """Рассадить помёт (или разделить группу) по полу и GFP, каждую часть — в свою клетку."""
+    """Рассадить помёт или разделить группу по полу и признакам линии."""
     is_post = request.method == "POST"
-    animals = Animal.objects.select_related("cage", "strain", "mother")
+    animals = Animal.objects.select_related("cage", "strain__trait_1", "strain__trait_2", "mother")
     if is_post:
         animals = animals.select_for_update(of=("self",))
     animal = get_object_or_404(animals, pk=pk, status=Animal.Status.ALIVE)
+    permitted = HousingRiskPermission.allowed()
     is_litter = animal.count == 1 or animal.sex == Animal.Sex.UNKNOWN
     recording_sex = animal.sex == Animal.Sex.UNKNOWN and not animal.is_with_mother
-    formset = LitterFormSet(request.POST if is_post else None, animal=animal, initial=litter_initial(animal))
+    formset = LitterFormSet(request.POST if is_post else None, animal=animal, initial=litter_initial(animal), permitted=permitted)
     verdicts = []
-    risk_confirmation = ""
+    housing = None
     if is_post and formset.is_valid():
         home = animal.cage
         with transaction.atomic():
             source = Animal.objects.get(pk=animal.pk)
             parts = []
+            placement = []
+            created_cages = set()
             for form in formset.groups():
                 d = form.cleaned_data
                 target = form.target()
+                cage_key = target_key(target, new=target is not None and target.pk in created_cages)
+                values = {trait.field_name: d[trait.field_name] for trait in form.traits}
+                if not form.traits and d.get("gfp"):
+                    values["gfp"] = d["gfp"]
+                placement.append([d["count"], d["sex"], values, d["label"], cage_key])
                 part = split(source, d["count"])
-                part.sex, part.gfp, part.label = d["sex"], d["gfp"], d["label"]
-                part.save(update_fields=["sex", "gfp", "label"])
+                part.sex, part.label = d["sex"], d["label"]
+                fields = ["sex", "label", *save_trait_fields(part, values, form.traits)]
+                if not form.traits and "gfp" in values:
+                    part.gfp = values["gfp"]
+                    fields.append("gfp")
+                part.save(update_fields=fields)
                 if target is not None and (target.pk is None or target.pk != part.cage_id):
                     if target.pk:
                         target = get_object_or_404(Cage.objects.select_for_update(), pk=target.pk)
                     together = {p.pk for p in parts if home and p.cage_id == target.pk}
-                    found = check_move(part, part.count, target, moving_together=together)
+                    found = check_move(part, part.count, target, moving_together=together, permitted=permitted)
                     verdicts += [Verdict(v.level, f"{part.label} {part.get_sex_display()}: {v.text}") for v in found]
                     if target.pk is None:
                         target.save()
+                        created_cages.add(target.pk)
                     part.cage = target
                     part.save(update_fields=["cage"])
                 parts.append(part)
             for part in parts:
                 if home and part.cage_id == home.pk:
-                    found = check_move(part, part.count, home, staying=True)
+                    found = check_move(part, part.count, home, staying=True, permitted=permitted)
                     verdicts += [Verdict(v.level, f"{part.label}: {v.text}") for v in found]
-            placement = [(p.count, p.sex, p.gfp, p.label, p.cage.label if p.cage else None) for p in parts]
-            risk_confirmation = _housing_confirmation(animal, placement, verdicts)
-            confirmed = constant_time_compare(request.POST.get("confirm", ""), risk_confirmation or "on")
-            if has_blocks(verdicts) or (has_warnings(verdicts) and not confirmed):
+            housing = HousingConfirmation(request, animal, placement, verdicts)
+            if not housing.accepted:
                 transaction.set_rollback(True)
             else:
-                summary = "; ".join(f"{p.label} {p.get_sex_display()} ×{p.count} → {p.cage or 'без клетки'}" for p in parts)
+                for part in parts:
+                    if part.cage_id != animal.cage_id or part.sex != animal.sex:
+                        request_mating_date_review(part)
+                placements = []
+                for part in parts:
+                    traits = part.trait_text()
+                    details = f" ({traits})" if traits else ""
+                    placements.append(f"{part.label} {part.get_sex_display()} ×{part.count}{details} → {part.cage or 'без клетки'}")
+                summary = "; ".join(placements)
                 what = "Рассадка помёта" if is_litter else "Разделение группы"
                 result = "Рассажено"
                 if recording_sex and all(p.cage_id == animal.cage_id for p in parts):
                     what = result = "Пол указан"
                 description = f"{animal.label} ×{animal.count} ({home or 'без клетки'}): {summary}."
-                if risk_confirmation:
-                    description += " Риск драки подтверждён."
-                record(request, what, description, animals=parts, cages=[home])
+                description += housing.history
+                record(request, what, description, animals=[*parts, source], cages=[home])
                 messages.success(request, f"{result}: {summary}.")
                 return redirect(home or parts[0])
     return render(request, "vivarium/litter_split.html", {
         "animal": animal, "is_litter": is_litter, "recording_sex": recording_sex, "formset": formset,
-        "verdicts": verdicts, "confirm": has_warnings(verdicts) and not has_blocks(verdicts),
-        "risk_confirmation": risk_confirmation, **nav_context(),
+        "verdicts": verdicts, "housing": housing,
+        "confirm": bool(housing and housing.required), "risk_confirmation": housing.token if housing else "",
+        "allow_mixed_species": HousingRisk.MIXED_SPECIES in permitted, **nav_context(),
     })
 
 
@@ -1038,7 +1156,7 @@ def pregnancy_required(request, mother):
 def animal_birth(request, pk):
     """Роды одной кнопкой: помёт с матерью и отцом в клетке матери, отсчёт до рассадки начинается сам."""
     mother = get_object_or_404(
-        Animal.objects.select_related("cage", "strain"), pk=pk, status=Animal.Status.ALIVE, sex=Animal.Sex.FEMALE,
+        Animal.objects.select_related("cage", "strain__trait_1", "strain__trait_2"), pk=pk, status=Animal.Status.ALIVE, sex=Animal.Sex.FEMALE,
     )
     if not mother.pregnant:
         return pregnancy_required(request, mother)
@@ -1050,11 +1168,12 @@ def animal_birth(request, pk):
         text = f"Роды у {mother.label} {d['birth_date']:%d.%m.%Y}: {', '.join(parts)}. Отец – {father}."
         try:
             with transaction.atomic():
-                litter, lost = register_birth(mother, d["father"], d["birth_date"], d["alive"], d["dead"], d["label"])
+                litter, lost = register_birth(mother, d["father"], d["birth_date"], d["alive"], d["dead"], d["label"], strain=d["strain"])
+                text += f" Линия помёта – {(litter or lost).strain}."
                 record(request, "Роды", text, animals=[mother, litter, lost])
         except BirthUnavailable:
             return pregnancy_required(request, mother)
-        hint = " Когда помёту будет 4 недели, клетка напомнит о рассадке." if litter else ""
+        hint = " Программа напомнит о рассадке в установленный срок." if litter else ""
         messages.success(request, text + hint)
         return redirect(mother.cage or litter or mother)
     return render(request, "vivarium/birth.html", {"mother": mother, "form": form, **nav_context()})
@@ -1095,9 +1214,14 @@ def animal_pick(request):
         result = pick_animals(**form.cleaned_data)
     raw = request.GET.get("experiment", "")
     experiment = Experiment.objects.filter(pk=raw).first() if raw.isdigit() else None
-    group = selected_experiment_group(experiment, request.GET.get("group", ""))
+    creating_group = bool(
+        experiment and not experiment.finished and can_edit(request.user) and request.GET.get("new_group") == "1"
+    )
+    group = "" if creating_group else selected_experiment_group(experiment, request.GET.get("group", ""))
+    members = experiment.animals.filter(status=Animal.Status.ALIVE).select_related("cage", "strain__trait_1", "strain__trait_2") if creating_group else ()
     return render(request, "vivarium/pick.html", {
         "form": form, "result": result, "experiment": experiment, "group": group, **nav_context(),
+        "creating_group": creating_group, "members": members,
     })
 
 
@@ -1126,26 +1250,235 @@ def dictionaries(request):
     """Справочник линий по видам животных."""
     sections = []
     for species, title in Species.choices:
-        strains = Strain.objects.filter(species=species).annotate(n=models.Count("animals")).order_by("name")
+        strains = Strain.objects.filter(species=species).select_related("trait_1", "trait_2").annotate(n=models.Count("animals")).order_by("name")
         sections.append({"title": title, "species": species, "strains": strains})
     return render(request, "vivarium/dictionaries.html", {"sections": sections, **nav_context()})
 
 
 @admin_required
+@require_http_methods(["GET", "POST"])
+@transaction.atomic
+def animal_sources(request, pk=None):
+    sources = AnimalSource.objects.select_for_update() if request.method == "POST" else AnimalSource.objects.all()
+    source = get_object_or_404(sources, pk=pk) if pk else None
+    form = AnimalSourceForm(request.POST if request.method == "POST" else None, instance=source)
+    if form.is_valid():
+        changes = history.describe_changes(form) if source else ""
+        saved = form.save()
+        if source is None:
+            record(request, "Справочник", f"Добавлен источник «{saved}».")
+        elif changes:
+            record(request, "Справочник", f"Источник «{saved}»: {changes}.")
+        messages.success(request, f"Источник «{saved}» сохранён.")
+        return redirect("animal_sources")
+    return render(request, "vivarium/animal_sources.html", {
+        "form": form, "source": source, "sources": sources if source is None else (), **nav_context(),
+    })
+
+
+@admin_required
+@require_POST
+@transaction.atomic
+def animal_source_delete(request, pk):
+    source = get_object_or_404(AnimalSource.objects.select_for_update(), pk=pk)
+    source.delete()
+    record(request, "Справочник", f"Источник «{source}» удалён.")
+    messages.success(request, f"Источник «{source}» удалён.")
+    return redirect("animal_sources")
+
+
+@admin_required
+@require_http_methods(["GET", "POST"])
+@transaction.atomic
+def trait_settings(request, pk=None):
+    trait = get_object_or_404(Trait.objects.select_for_update(), pk=pk) if pk else None
+    form = TraitForm(request.POST if request.method == "POST" else None, instance=trait)
+    if form.is_valid():
+        changes = history.describe_changes(form) if trait else ""
+        saved = form.save()
+        if not trait:
+            scope = " Правила только для животных разного пола." if saved.opposite_sex_only else ""
+            display = " Значение «−» видно в списках." if saved.show_negative else ""
+            birth = f" При записи родов – {saved.get_birth_policy_display().lower()}."
+            record(request, "Справочник", f"Добавлен признак «{saved}». Скрещивание – {saved.get_pairing_display().lower()}, подсадка – {saved.get_housing_display().lower()}.{scope}{display}{birth}")
+        elif changes:
+            record(request, "Справочник", f"Признак «{saved}»: {changes}.")
+        messages.success(request, f"Признак «{saved}» сохранён.")
+        return redirect("trait_settings")
+    return render(request, "vivarium/trait_settings.html", {
+        "form": form, "trait": trait, "traits": Trait.objects.all(),
+        "trait_strains": trait.strains() if trait else (),
+        **nav_context(),
+    })
+
+
+@admin_required
+@require_POST
+@transaction.atomic
+def trait_delete(request, pk):
+    trait = get_object_or_404(Trait.objects.select_for_update(), pk=pk)
+    if trait.strains().exists():
+        messages.error(request, f"Сначала уберите признак «{trait}» из настроек всех линий.")
+        return redirect("trait_edit", pk)
+
+    if trait.legacy_gfp:
+        Animal.objects.exclude(gfp=Animal.Gfp.NA, gfp_note="").update(gfp=Animal.Gfp.NA, gfp_note="")
+    else:
+        key = trait.field_name
+        animals = list(Animal.objects.select_for_update().filter(trait_values__has_key=key).order_by("pk"))
+        for animal in animals:
+            del animal.trait_values[key]
+        Animal.objects.bulk_update(animals, ["trait_values"], batch_size=250)
+
+    trait.delete()
+    record(request, "Справочник", f"Признак «{trait}» удалён вместе с его значениями.")
+    messages.success(request, f"Признак «{trait}» удалён.")
+    return redirect("trait_settings")
+
+
+@admin_required
+@require_http_methods(["GET", "POST"])
+@transaction.atomic
+def housing_settings(request):
+    rows = HousingRiskPermission.objects.select_for_update()
+    allowed = set(rows.values_list("risk", flat=True))
+    editing_prefixes = request.method == "POST" and request.POST.get("settings") == "prefixes"
+    prefix_rows = BreedingCagePrefix.objects.select_for_update()
+    prefixes = dict(prefix_rows.values_list("species", "prefix"))
+    prefix_form = BreedingCagePrefixForm(request.POST if editing_prefixes else None, initial=prefixes)
+    if prefix_form.is_valid():
+        changes = []
+        for species, prefix in prefix_form.cleaned_data.items():
+            if species not in request.POST:
+                continue
+            previous = prefixes.get(species, "")
+            if previous != prefix:
+                prefix_rows.update_or_create(species=species, defaults={"prefix": prefix})
+                before = f"«{previous}»" if previous else "выключено"
+                after = f"«{prefix}»" if prefix else "выключено"
+                changes.append(f"{Species(species).label} – {before} → {after}.")
+        if changes:
+            record(request, "Правила ссаживания", "Начало номера клетки для размножения. " + " ".join(changes))
+        messages.success(request, "Начало номера клетки для размножения сохранено.")
+        return redirect("housing_settings")
+    form = HousingRiskForm(
+        request.POST if request.method == "POST" and not editing_prefixes else None,
+        initial={risk: True for risk in allowed},
+    )
+    if form.is_valid():
+        changes = []
+        for risk in HousingRisk:
+            enable = form.cleaned_data[risk]
+            if enable and risk not in allowed:
+                rows.get_or_create(risk=risk)
+                changes.append(f"{risk.label} – разрешено с подтверждением.")
+            elif not enable and risk in allowed:
+                rows.filter(risk=risk).delete()
+                changes.append(f"{risk.label} – запрещено.")
+        if changes:
+            record(request, "Правила ссаживания", " ".join(changes))
+        messages.success(request, "Правила ссаживания сохранены.")
+        return redirect("housing_settings")
+    return render(request, "vivarium/housing_settings.html", {"form": form, "prefix_form": prefix_form, **nav_context()})
+
+
+@admin_required
+@require_http_methods(["GET", "POST"])
+@transaction.atomic
+def notification_settings(request):
+    section_key = request.GET.get("section", "age")
+    section = NOTIFICATION_SECTIONS.get(section_key)
+    if section is None:
+        raise Http404
+    thresholds = NotificationThresholds()
+    species_rows = [
+        (f"species-{species}", name, "", {"species": species},
+         {key: thresholds.for_species(key, species) for key in section.keys})
+        for species, name in Species.choices
+    ]
+    strain_rows = [
+        (f"strain-{strain.pk}", str(strain), strain.get_species_display(), {"strain_id": strain.pk},
+         {key: thresholds.for_strain(key, strain) for key in section.keys})
+        for strain in Strain.objects.all()
+    ]
+    target = request.POST.get("target") if request.method == "POST" else None
+    if request.method == "POST" and target not in {row[0] for row in species_rows + strain_rows}:
+        raise Http404
+
+    sections = []
+    for title, rows, show_species in (("Виды", species_rows, False), ("Линии", strain_rows, True)):
+        entries = []
+        for prefix, name, species, scope, effective in rows:
+            saved = {key: thresholds.configured(key, **scope) for key in section.keys}
+            form = NotificationParametersForm(
+                request.POST if prefix == target else None, prefix=prefix, initial=saved, keys=section.keys, name=name,
+            )
+            if form.is_bound and form.is_valid():
+                save_notification_parameters(request, form, name, scope)
+                messages.success(request, f"Параметры для «{name}» сохранены.")
+                page = reverse("notification_settings")
+                return redirect(page if section_key == "age" else f"{page}?section={section_key}")
+            fields = [{"field": form[key], "effective": display_value(key, effective[key])} for key in section.keys]
+            entries.append({"name": name, "species": species, "form": form, "fields": fields})
+        sections.append({"title": title, "entries": entries, "show_species": show_species})
+    return render(request, "vivarium/notification_settings.html", {
+        "tabs": NOTIFICATION_SECTIONS, "selected": section_key, "description": section.description,
+        "headings": [f"{key.label}, {PARAMETERS[key].unit}" for key in section.keys],
+        "sections": sections, **nav_context(),
+    })
+
+
+def save_notification_parameters(request, form, name, scope):
+    rows = NotificationParameter.objects.select_for_update()
+    fallback = "по виду" if "strain_id" in scope else "по умолчанию"
+    changes = []
+    for key, value in form.cleaned_data.items():
+        if form.add_prefix(key) not in form.data:
+            continue
+        if value is None:
+            parameter = rows.filter(key=key, **scope).first()
+            previous = parameter.value if parameter else None
+            if parameter:
+                parameter.delete()
+        else:
+            parameter, created = rows.get_or_create(key=key, defaults={"value": value}, **scope)
+            previous = None if created else parameter.value
+            if not created and previous != value:
+                parameter.value = value
+                parameter.save(update_fields=["value"])
+        if previous != value:
+            before = display_value(key, previous) if previous is not None else fallback
+            after = display_value(key, value) if value is not None else fallback
+            changes.append(f"{Parameter(key).label} – {before} → {after}.")
+    if changes:
+        record(request, "Оповещения", f"Параметры для «{name}». " + " ".join(changes))
+
+
+@admin_required
+@transaction.atomic
 def strain_create(request):
     initial = {"species": request.GET.get("species")} if request.GET.get("species") in Species.values else {}
     form = StrainForm(request.POST or None, initial=initial)
     if request.method == "POST" and form.is_valid():
         strain = form.save()
-        record(request, "Справочник", f"Линия {strain} ({strain.get_species_display().lower()}) добавлена.")
+        traits = ", ".join(map(str, strain.traits()))
+        details = f" Признаки – {traits}." if traits else ""
+        if strain.breeding_restricted:
+            lines = ", ".join(map(str, strain.breeding_lines.all())) or "нет"
+            details += f" Другие линии для скрещивания – {lines}."
+        if strain.cage_capacity is not None:
+            details += f" Вместимость клетки – {strain.cage_capacity}."
+        record(request, "Справочник", f"Линия {strain} ({strain.get_species_display().lower()}) добавлена.{details}")
         messages.success(request, f"Линия {strain} добавлена.")
         return redirect("dictionaries")
     return render(request, "vivarium/strain_form.html", {"form": form, "strain": None, **nav_context()})
 
 
 @admin_required
+@transaction.atomic
 def strain_edit(request, pk):
-    strain = get_object_or_404(Strain, pk=pk)
+    strains = Strain.objects.select_for_update() if request.method == "POST" else Strain.objects.all()
+    strain = get_object_or_404(strains, pk=pk)
     form = StrainForm(request.POST or None, instance=strain)
     if request.method == "POST" and form.is_valid():
         changes = history.describe_changes(form)
@@ -1161,8 +1494,9 @@ def strain_edit(request, pk):
 
 @admin_required
 @require_POST
+@transaction.atomic
 def strain_delete(request, pk):
-    strain = get_object_or_404(Strain, pk=pk)
+    strain = get_object_or_404(Strain.objects.select_for_update(), pk=pk)
     if strain.animals.exists():
         messages.error(request, f"У линии {strain} есть животные, её нельзя удалить.")
         return redirect("strain_edit", pk)
@@ -1210,7 +1544,7 @@ def experiment_list(request):
 
 def experiment_detail(request, pk):
     experiment = get_object_or_404(Experiment, pk=pk)
-    animals = experiment.animals.select_related("cage", "strain").order_by("exp_group", "cage__label", "label")
+    animals = experiment.animals.select_related("cage", "strain__trait_1", "strain__trait_2").order_by("exp_group", "cage__label", "label")
     groups = defaultdict(list)
     for a in animals:
         if a.status == Animal.Status.ALIVE:
@@ -1228,6 +1562,7 @@ def experiment_detail(request, pk):
                 "unplanned": any(a.cull_date is None for a in members),
                 "plan_form": GroupPlanForm(initial={
                     "group": name,
+                    "snapshot": GroupPlanForm.signature(experiment, name, members),
                     "cull_date": members[0].cull_date if len({a.cull_date for a in members}) == 1 else None,
                 }),
             }
@@ -1254,8 +1589,10 @@ def experiment_create(request):
 
 
 @editor_required
+@transaction.atomic
 def experiment_edit(request, pk):
-    experiment = get_object_or_404(Experiment, pk=pk)
+    experiments = Experiment.objects.select_for_update() if request.method == "POST" else Experiment.objects.all()
+    experiment = get_object_or_404(experiments, pk=pk)
     form = ExperimentForm(request.POST or None, instance=experiment)
     if request.method == "POST" and form.is_valid():
         changes = history.describe_changes(form)
@@ -1344,6 +1681,7 @@ def animal_experiment(request, pk=None, plan_pk=None):
     animals = Animal.objects.select_for_update() if is_post else Animal.objects.select_related("cage", "strain", "experiment")
     plan = None
     back_experiment = None
+    creating_group = False
     if plan_pk is not None:
         plans = TransferPlan.objects.select_for_update() if is_post else TransferPlan.objects.all()
         plan = get_object_or_404(plans, pk=plan_pk)
@@ -1356,20 +1694,30 @@ def animal_experiment(request, pk=None, plan_pk=None):
         form = TransferConfirmForm(data, plan=plan)
         back_experiment = plan.experiment
     else:
-        animal = get_object_or_404(animals, pk=pk, status=Animal.Status.ALIVE)
         initial = {}
         raw = request.GET.get("experiment", "")
-        experiment = Experiment.objects.filter(pk=raw, end_date__isnull=True).first() if raw.isdigit() else None
+        creating_group = request.GET.get("new_group") == "1"
+        experiments = Experiment.objects.filter(end_date__isnull=True)
+        if creating_group and is_post:
+            experiments = experiments.select_for_update()
+        experiment = experiments.filter(pk=raw).first() if raw.isdigit() else None
+        animal = get_object_or_404(animals, pk=pk, status=Animal.Status.ALIVE)
+        if creating_group and (experiment is None or animal.experiment_id not in (None, experiment.pk)):
+            messages.error(request, "Создать группу с этой записью сейчас нельзя.")
+            return redirect(experiment or animal)
         if experiment:
             initial["experiment"] = experiment.pk
-            group = selected_experiment_group(experiment, request.GET.get("group", ""))
-            if group:
-                initial["exp_group"] = group
+            if creating_group:
+                initial["exp_group"] = ""
+            else:
+                group = selected_experiment_group(experiment, request.GET.get("group", ""))
+                if group:
+                    initial["exp_group"] = group
         if request.GET.get("from") == "experiment":
             back_experiment = animal.experiment
         else:
             back_experiment = experiment
-        form = AnimalExperimentForm(data, animal=animal, initial=initial)
+        form = AnimalExperimentForm(data, animal=animal, initial=initial, creating_group=creating_group)
     if is_post and form.is_valid():
         d = form.cleaned_data
         fields = ["experiment", "exp_group", "ear_mark", "experiment_date", "cull_date"]
@@ -1396,17 +1744,19 @@ def animal_experiment(request, pk=None, plan_pk=None):
                 text += f", осталось {plan.count}"
             else:
                 plan.delete()
-        record(request, "Эксперимент", text + ".", animals=[part, animal] if plan else [part], experiments=[old_experiment])
+        record(request, "Эксперимент", text + ".", animals=[part, animal], experiments=[old_experiment])
         messages.success(request, text + ".")
         return redirect(part.experiment or old_experiment or part)
     return render(request, "vivarium/animal_experiment.html", {
-        "animal": animal, "plan": plan, "form": form, "groups": group_suggestions(), "back_experiment": back_experiment,
+        "animal": animal, "plan": plan, "form": form, "creating_group": creating_group,
+        "groups": group_suggestions() if not creating_group else (), "back_experiment": back_experiment,
         "marks": ear_mark_suggestions(), **nav_context(),
     })
 
 
 @editor_required
 @require_POST
+@transaction.atomic
 def experiment_plan(request, pk):
     """Плановая дата выведения для всей группы: ставится всем её живым записям. Пустая дата снимает план."""
     experiment = get_object_or_404(Experiment, pk=pk)
@@ -1415,24 +1765,34 @@ def experiment_plan(request, pk):
         messages.error(request, "Дата не сохранена: " + "; ".join(e for errs in form.errors.values() for e in errs))
         return redirect(experiment)
     group, cull = form.cleaned_data["group"], form.cleaned_data["cull_date"]
-    members = list(experiment.animals.filter(status=Animal.Status.ALIVE, exp_group=group).select_related("cage"))
+    members = list(experiment.animals.select_for_update(of=("self",)).filter(
+        status=Animal.Status.ALIVE, exp_group=group,
+    ).select_related("cage"))
+    if form.cleaned_data["snapshot"] != GroupPlanForm.signature(experiment, group, members):
+        messages.error(request, "Состав группы или плановая дата изменились. Сверьте свежий список и сохраните дату ещё раз.")
+        return redirect(experiment)
+    for animal in members:
+        if cull and animal.experiment_date and cull < animal.experiment_date:
+            messages.error(request, f"Запись {animal.label} в эксперименте с {animal.experiment_date:%d.%m.%Y}. "
+                                    "Выберите эту дату или более позднюю. Дата группы сохранена прежней.")
+            return redirect(experiment)
     changed = [a for a in members if a.cull_date != cull]
     title = f"группа «{group}»" if group else "без группы"
     if not changed:
         messages.info(request, f"{experiment}, {title}: ничего не изменилось.")
         return redirect(experiment)
-    with transaction.atomic():
-        for a in changed:
-            a.cull_date = cull
-            a.save(update_fields=["cull_date"])
-        when = f"вывести по плану {cull:%d.%m.%Y}" if cull else "плановая дата снята"
-        text = f"Эксперимент {experiment}, {title}: {when}."
-        record(request, "Эксперимент", text, animals=changed, experiments=[experiment])
+    for a in changed:
+        a.cull_date = cull
+        a.save(update_fields=["cull_date"])
+    when = f"вывести по плану {cull:%d.%m.%Y}" if cull else "плановая дата снята"
+    text = f"Эксперимент {experiment}, {title}: {when}."
+    record(request, "Эксперимент", text, animals=changed, experiments=[experiment])
     messages.success(request, text)
     return redirect(experiment)
 
 
 @editor_required
+@transaction.atomic
 def experiment_cull(request, pk):
     """Вывести из эксперимента группу целиком или выбранных животных: выбранные записи уходят в архив."""
     experiment = get_object_or_404(Experiment, pk=pk)
@@ -1441,19 +1801,18 @@ def experiment_cull(request, pk):
     if request.method == "POST" and form.is_valid():
         d = form.cleaned_data
         chosen = list(d["animals"])
-        with transaction.atomic():
-            for a in chosen:
-                a.status = Animal.Status.ARCHIVED
-                a.death_date = d["death_date"]
-                a.death_cause = Animal.Cause.EXPERIMENT
-                a.death_note = d["death_note"]
-                a.save(update_fields=["status", "death_date", "death_cause", "death_note"])
-            total = sum(a.count for a in chosen)
-            who = "; ".join(str(a) + (f" ({a.exp_group})" if a.exp_group and group is None else "") for a in chosen)
-            what = f"группа «{group}»" if group else "без группы" if group == "" else "выбранные животные"
-            note = f" {d['death_note']}." if d["death_note"] else ""
-            text = f"Эксперимент {experiment}, {what}: выведено {total}, {d['death_date']:%d.%m.%Y}: {who}.{note}"
-            record(request, "Выведение", text, animals=chosen, experiments=[experiment])
+        for a in chosen:
+            a.status = Animal.Status.ARCHIVED
+            a.death_date = d["death_date"]
+            a.death_cause = Animal.Cause.EXPERIMENT
+            a.death_note = d["death_note"]
+            a.save(update_fields=["status", "death_date", "death_cause", "death_note"])
+        total = sum(a.count for a in chosen)
+        who = "; ".join(str(a) + (f" ({a.exp_group})" if a.exp_group and group is None else "") for a in chosen)
+        what = f"группа «{group}»" if group else "без группы" if group == "" else "выбранные животные"
+        note = f" {d['death_note']}." if d["death_note"] else ""
+        text = f"Эксперимент {experiment}, {what}: выведено {total}, {d['death_date']:%d.%m.%Y}: {who}.{note}"
+        record(request, "Выведение", text, animals=chosen, experiments=[experiment])
         messages.success(request, f"Выведено {total}. Записи перенесены в архив.")
         return redirect(experiment)
     return render(request, "vivarium/experiment_cull.html", {

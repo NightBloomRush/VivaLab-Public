@@ -1,0 +1,10 @@
+<tr>
+  {% if animal.count > 1 %}<td>{{ f.count }}{{ f.count.errors }}</td>{% endif %}
+  <td>{% if f.count.is_hidden %}{{ f.count }}{{ f.count.errors }}{% endif %}{{ f.sex }}{{ f.sex.errors }}</td>
+  {% for trait_field in f.trait_fields %}<td>{{ trait_field }}{{ trait_field.errors }}</td>{% endfor %}
+  <td>{{ f.label }}{{ f.label.errors }}</td>
+  <td>
+    {% include "vivarium/_cage_picker.html" with existing_cage=f.cage new_cage=f.new_cage %}
+    {{ f.non_field_errors }}
+  </td>
+</tr>

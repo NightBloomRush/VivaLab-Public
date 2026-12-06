@@ -93,6 +93,8 @@ class Command(BaseCommand):
                     out(self.style.ERROR(line) if r["ok"] is False else line)
                 if any(r["ok"] is False for r in results.values()):
                     raise CommandError("Резервная копия не прошла проверку.")
+                if any(r["ok"] is None for r in results.values()):
+                    raise CommandError("Проверены не все резервные копии.")
                 ok("Копии в порядке.")
             elif action == "restore":
                 if not name:

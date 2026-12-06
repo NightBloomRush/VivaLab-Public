@@ -10,7 +10,8 @@
   <form method="post">
     {% csrf_token %}
     {{ form.as_p }}
-    <button class="btn">{% if experiment %}Сохранить{% else %}Добавить эксперимент{% endif %}</button>
+    {% if form.stale %}<a class="btn" href="{% url 'experiment_edit' experiment.pk %}">Открыть свежую форму</a>
+    {% else %}<button class="btn">{% if experiment %}Сохранить{% else %}Добавить эксперимент{% endif %}</button>{% endif %}
     <a class="btn secondary" href="{% if experiment %}{{ experiment.get_absolute_url }}{% else %}{% url 'experiment_list' %}{% endif %}">Отмена</a>
   </form>
 </div>

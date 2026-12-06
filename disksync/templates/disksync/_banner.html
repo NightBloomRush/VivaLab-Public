@@ -2,7 +2,9 @@
 <div class="sync-bar" data-cloud-banner-url="{% url 'disksync:status' %}?cloud=banner">
   {% if sync.tables_error %}<a class="sync-pill warn" href="{% url 'disksync:status' %}">Таблицы Excel ждут обновления</a>{% endif %}
   {% if sync.backup_check_failed %}<a class="sync-pill danger" href="{% url 'disksync:status' %}">{% include "vivarium/_icon.html" with name="alert" %}Резервная копия не прошла проверку</a>{% endif %}
-  {% if sync.conflict %}
+  {% if sync.cancel_pending %}
+    <a class="sync-pill warn" href="{% url 'disksync:status' %}">Отменяем правку на этом ПК</a>
+  {% elif sync.conflict %}
     <a class="sync-pill danger" href="{% url 'disksync:status' %}">{% include "vivarium/_icon.html" with name="alert" %}Конфликт версий – нужно решить</a>
   {% elif sync.connection_timed_out %}
     <a class="sync-pill warn" href="{% url 'disksync:status' %}">{% include "vivarium/_icon.html" with name="cloud" %}Подключение остановлено{% if sync.dirty %} · изменения на этом ПК{% endif %}</a>
@@ -11,6 +13,8 @@
       <a class="sync-pill warn" href="{% url 'disksync:status' %}" title="{{ sync.push_error }}">{% include "vivarium/_icon.html" with name="cloud" %}Заканчиваем правку в облаке</a>
     {% elif sync.offline_edit %}
       <a class="sync-pill warn" href="{% url 'disksync:status' %}" title="{{ sync.push_error }}">{% include "vivarium/_icon.html" with name="cloud" %}{% if sync.online is False %}Правка без связи{% else %}Подключаем облако{% endif %} · изменения на этом ПК</a>
+    {% elif sync.edit_token %}
+      <a class="sync-pill warn" href="{% url 'disksync:status' %}">{% include "vivarium/_icon.html" with name="cloud" %}Правка · изменения на этом ПК</a>
     {% elif sync.dirty %}
       <a class="sync-pill warn" href="{% url 'disksync:status' %}" title="{{ sync.push_error }}">{% include "vivarium/_icon.html" with name="cloud" %}Правка · не отправлено в облако</a>
     {% else %}

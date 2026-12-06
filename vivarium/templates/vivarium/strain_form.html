@@ -1,6 +1,8 @@
 {% extends "vivarium/base.html" %}
+{% load static %}
 {% block title %}{% if strain %}Линия {{ strain }}{% else %}Новая линия{% endif %}{% endblock %}
 {% block section_name %}Справочники{% endblock %}
+{% block extra_head %}<script src="{% static 'vivarium/strain-breeding.js' %}" defer></script>{% endblock %}
 {% block content %}
 <a class="back-link" href="{% url 'dictionaries' %}">{% include "vivarium/_icon.html" with name="arrow" %} Справочники</a>
 <div class="page-heading"><div><div class="eyebrow">Справочник линий</div>
@@ -9,15 +11,38 @@
 <div class="panel form-panel">
   <form method="post">
     {% csrf_token %}
-    {{ form.as_p }}
+    {{ form.non_field_errors }}
+    {% for field in form %}
+      {% if field.name == 'breeding_lines' %}
+        <fieldset data-breeding-lines>
+          <legend>{{ field.label }}</legend>
+          {{ field.errors }}
+          <p class="muted small">Без выбора пары доступны только внутри линии. Для скрещивания обе линии должны разрешать пару.</p>
+          {% for choice in field %}<div data-breeding-option>{{ choice }}</div>{% endfor %}
+          <p class="muted small" data-breeding-empty hidden>Других линий этого вида пока нет.</p>
+        </fieldset>
+      {% else %}
+        <p>{{ field.label_tag }} {{ field }}{% if field.help_text %}<br><span class="helptext">{{ field.help_text }}</span>{% endif %}{{ field.errors }}</p>
+      {% endif %}
+      {% if field.name == 'trait_2' %}
+        <p class="muted small">Можно выбрать до двух признаков. Новый признак добавляется в <a href="{% url 'trait_settings' %}">справочнике признаков</a>.</p>
+        {% if strain and strain.traits %}<p class="muted small">Чтобы снять признак с линии, выберите «Без признака» и сохраните изменения.</p>{% endif %}
+      {% endif %}
+    {% endfor %}
     <button class="btn">{% if strain %}Сохранить{% else %}Добавить линию{% endif %}</button>
     <a class="btn secondary" href="{% url 'dictionaries' %}">Отмена</a>
   </form>
 </div>
-{% if strain and not count %}
+{% if strain %}
 <div class="panel form-panel" style="margin-top:16px">
-  <p class="muted">У линии нет животных, поэтому её можно удалить.</p>
-  <form method="post" action="{% url 'strain_delete' strain.pk %}">{% csrf_token %}<button class="btn danger">Удалить линию</button></form>
+  <h2>Удаление линии</h2>
+  {% if count %}
+    <p class="muted">Удаление доступно только для пустой линии. Учитываются записи живых животных, архива и родословных.</p>
+  {% else %}
+    <form method="post" action="{% url 'strain_delete' strain.pk %}" onsubmit="return confirm('Удалить линию «{{ strain|escapejs }}»?')">
+      {% csrf_token %}<button class="btn danger">Удалить линию</button>
+    </form>
+  {% endif %}
 </div>
 {% endif %}
 {% endblock %}

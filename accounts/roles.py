@@ -26,18 +26,17 @@ ROLE_HINTS = {
 GROUP_NAMES = {label for _, label in ROLES}
 
 
-def role_of(user):
-    """Роль вошедшего пользователя или None. Запоминается на объекте пользователя до конца запроса."""
-    if not user.is_authenticated or not user.is_active:
-        return None
+def assigned_role(user):
+    """Назначенная роль, в том числе у пользователя с закрытым доступом."""
     if not hasattr(user, "_vivalab_role"):
-        if user.is_superuser:
-            role = ADMIN
-        else:
-            names = set(user.groups.values_list("name", flat=True))
-            role = next((r for r, label in ROLES if label in names), VIEWER)
-        user._vivalab_role = role
+        names = {group.name for group in user.groups.all()} if not user.is_superuser else {ROLE_LABELS[ADMIN]}
+        user._vivalab_role = next((role for role, label in ROLES if label in names), VIEWER)
     return user._vivalab_role
+
+
+def role_of(user):
+    """Роль вошедшего пользователя с открытым доступом."""
+    return assigned_role(user) if user.is_authenticated and user.is_active else None
 
 
 def set_role(user, role):

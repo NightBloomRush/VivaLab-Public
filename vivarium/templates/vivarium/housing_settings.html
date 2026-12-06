@@ -1,0 +1,29 @@
+{% extends "vivarium/base.html" %}
+{% block title %}Правила ссаживания{% endblock %}
+{% block header_path %}<a href="{% url 'dictionaries' %}">Справочники</a> <span aria-hidden="true">/</span> <span aria-current="page">Правила ссаживания</span>{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'dictionaries' %}">{% include "vivarium/_icon.html" with name="arrow" %} Справочники</a>
+<div class="page-heading"><h1>Правила ссаживания</h1></div>
+<div class="panel form-panel">
+  <p>Отметьте действия, которые исследователь или администратор сможет выполнить после усиленного подтверждения. Без отметки действие запрещено всем.</p>
+  <form method="post">
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    {% for field in form %}{% if field.name != 'gfp_pair' %}
+      <p><label>{{ field }} {{ field.label }}</label>{{ field.errors }}</p>
+    {% endif %}{% endfor %}
+    <button class="btn">Сохранить</button>
+  </form>
+  <p class="muted small">Правила для двух записей с «+» задаются в разделе <a href="{% url 'trait_settings' %}">«Признаки линий»</a>.</p>
+</div>
+<div class="panel form-panel" id="breeding-prefixes">
+  <h2>Начало номера клетки для размножения</h2>
+  <p>Клетки с таким началом номера отмечаются автоматически. Пустое поле отключает распознавание для этого вида. Назначение отдельной клетки можно выбрать вручную.</p>
+  <form method="post" action="{% url 'housing_settings' %}#breeding-prefixes">
+    {% csrf_token %}
+    <input type="hidden" name="settings" value="prefixes">
+    {{ prefix_form.as_p }}
+    <button class="btn">Сохранить начало номера</button>
+  </form>
+</div>
+{% endblock %}

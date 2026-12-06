@@ -118,9 +118,9 @@ class YandexDisk:
         status, link = self._api("POST", "/resources/copy", **params)
         self._wait(status, link, f"копирование {src}")
 
-    def move(self, src, dst):
-        """Переместить ресурс по полному пути назначения без замены."""
-        status, link = self._api("POST", "/resources/move", **{"from": src, "path": dst, "overwrite": "false"})
+    def move(self, src, dst, *, overwrite=False):
+        """Переместить ресурс по полному пути назначения."""
+        status, link = self._api("POST", "/resources/move", **{"from": src, "path": dst, "overwrite": str(overwrite).lower()})
         self._wait(status, link, f"перемещение {src}")
 
     def delete(self, path, permanently=True):

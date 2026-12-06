@@ -2,13 +2,21 @@ from django import forms
 from django.contrib.auth.forms import UserCreationForm
 from django.contrib.auth.models import User
 
-from .roles import ADMIN, ROLE_HINTS, ROLES, role_of
+from .roles import ADMIN, ROLE_HINTS, ROLES, assigned_role, role_of
 
 ROLE_CHOICES = [(r, f"{label} – {ROLE_HINTS[r]}") for r, label in ROLES]
 
 
 def active_admins():
-    return [u for u in User.objects.filter(is_active=True).prefetch_related("groups") if role_of(u) == ADMIN]
+    users = User.objects.filter(is_active=True).prefetch_related("groups")
+    return [user for user in users if user.has_usable_password() and role_of(user) == ADMIN]
+
+
+def validate_admin_access(user, editor, *, is_active, stays_admin):
+    if user.pk == editor.pk and not is_active:
+        raise forms.ValidationError("Нельзя закрыть доступ самому себе.")
+    if not stays_admin and [admin.pk for admin in active_admins()] == [user.pk]:
+        raise forms.ValidationError("Это единственный администратор. Сначала назначьте администратором другого человека.")
 
 
 class UserCreateForm(UserCreationForm):
@@ -38,14 +46,11 @@ class UserEditForm(forms.ModelForm):
     def __init__(self, *args, editor, **kwargs):
         super().__init__(*args, **kwargs)
         self.editor = editor
-        self.fields["role"].initial = role_of(self.instance) or "viewer"
+        self.fields["role"].initial = assigned_role(self.instance)
 
     def clean(self):
         data = super().clean()
         user = self.instance
         stays_admin = data.get("role") == ADMIN and data.get("is_active")
-        if user.pk == self.editor.pk and not data.get("is_active"):
-            raise forms.ValidationError("Нельзя закрыть доступ самому себе.")
-        if not stays_admin and [a.pk for a in active_admins()] == [user.pk]:
-            raise forms.ValidationError("Это единственный администратор. Сначала назначьте администратором другого человека.")
+        validate_admin_access(user, self.editor, is_active=data.get("is_active"), stays_admin=stays_admin)
         return data

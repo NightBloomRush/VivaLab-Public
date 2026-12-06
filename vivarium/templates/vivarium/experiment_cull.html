@@ -10,7 +10,7 @@
   <form method="post">
     {% csrf_token %}
     {{ form.as_p }}
-    <button class="btn danger">Перенести в архив</button>
+    {% if form.stale %}<a class="btn" href="{{ request.get_full_path }}">Открыть свежий список</a>{% else %}<button class="btn danger">Перенести в архив</button>{% endif %}
     <a class="btn secondary" href="{{ experiment.get_absolute_url }}">Отмена</a>
   </form>
 </div>

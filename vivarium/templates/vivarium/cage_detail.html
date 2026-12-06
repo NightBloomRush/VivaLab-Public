@@ -6,13 +6,13 @@
 {% block content %}
 <div class="page-heading cage-heading{% if alert_level %} alert-{{ alert_level }}{% endif %}"><div><div class="eyebrow">{{ cage.get_species_display }}</div>
 <h1>Клетка {{ cage }}
-  {% if cage.is_breeding %}<span class="badge breed"{% if cage.breeding != 'auto' %} title="Отмечено вручную"{% endif %}>для размножения{% if cage.breeding != 'auto' %} (вручную){% endif %}</span>{% elif cage.breeding == 'no' %}<span class="badge neutral" title="Отмечено вручную, хотя номер на «Б»">не для размножения (вручную)</span>{% endif %}
+  {% if cage.is_breeding %}<span class="badge breed"{% if cage.breeding != 'auto' %} title="Отмечено вручную"{% endif %}>для размножения{% if cage.breeding != 'auto' %} (вручную){% endif %}</span>{% elif cage.breeding == 'no' %}<span class="badge neutral" title="Отмечено вручную">не для размножения (вручную)</span>{% endif %}
   {% for m in cage.marks %}<span class="badge {{ m.level }}">{{ m.title }}</span>{% endfor %}
   {% if cage.highlight %}<span class="badge hl hl-{{ cage.highlight }}">выделена</span>{% endif %}
 </h1>
 <p class="muted">{% if cage.highlight %}<span class="hl-note hl-{{ cage.highlight }}">Выделена{% if cage.highlight_note %}: {{ cage.highlight_note }}{% endif %}</span>{% else %}Состав клетки, родословные и отметки о состоянии.{% endif %}</p></div>
 {% if can_edit %}<div class="actions">
-  <a class="btn" href="{% url 'animal_create' %}?cage={{ cage.pk }}">Добавить животное</a>
+  <a class="btn" href="{% url 'cage_add_animal' cage.pk %}">Добавить животное</a>
   <a class="btn secondary" href="{% url 'cage_edit' cage.pk %}">Изменить клетку</a>
   {% if not animals %}<a class="btn secondary" href="{% url 'cage_delete' cage.pk %}">Удалить клетку</a>{% endif %}
 </div>{% endif %}</div>
@@ -20,14 +20,16 @@
 {% if alerts %}
 <ul class="alerts">
   {% for al in alerts %}
+  {% if al.category == 'Дата ссаживания' %}{% include "vivarium/_alert.html" with hide_cage_link=True %}{% else %}
   <li class="alert {{ al.level }}{% if al.color_class %} {{ al.color_class }}{% endif %}"><span class="cat">{{ al.display_category }}</span>{{ al.text }}</li>
+  {% endif %}
   {% endfor %}
 </ul>
 {% endif %}
 
 <div class="table-wrap">
 <table>
-  <tr><th>Номер</th><th>Пол</th><th>Кол-во</th><th>Возраст</th><th>Линия</th><th>Родители</th><th>Эксперимент</th>{% if can_edit %}<th scope="col">Действия</th>{% endif %}</tr>
+  <tr><th>Номер животного</th><th>Пол</th><th>Кол-во</th><th>Возраст</th><th>Линия</th><th>Родители</th><th>Эксперимент</th>{% if can_edit %}<th scope="col">Действия</th>{% endif %}</tr>
   {% for a in animals %}
   <tr>
     <td>{% include "vivarium/_animal_link.html" %} {% include "vivarium/_animal_badges.html" %}</td>
@@ -35,7 +37,7 @@
     <td>{{ a.count }}</td>
     <td>{{ a.age_display }}<div class="muted small">{{ a.birth_date|date:"d.m.Y"|default:"" }}</div></td>
     <td>{{ a.strain }}</td>
-    <td>{% if a.mother %}<a href="{{ a.mother.get_absolute_url }}">{{ a.mother.label }}</a>{% else %}–{% endif %} × {% if a.father %}<a href="{{ a.father.get_absolute_url }}">{{ a.father.label }}</a>{% else %}–{% endif %}{% if a.origin %}<div class="muted small">{{ a.origin }}</div>{% endif %}</td>
+    <td>{% if a.mother %}<a href="{{ a.mother.get_absolute_url }}">{{ a.mother.label }}</a>{% else %}–{% endif %} × {% if a.father %}<a href="{{ a.father.get_absolute_url }}">{{ a.father.label }}</a>{% else %}–{% endif %}{% if a.source %}<div class="muted small">{{ a.source }}</div>{% endif %}</td>
     <td>{% if a.experiment %}<a href="{{ a.experiment.get_absolute_url }}">{{ a.experiment }}</a>{% if a.exp_group %}<div class="small">{{ a.exp_group }}</div>{% endif %}{% if a.ear_mark %}<div class="muted small">метка: {{ a.ear_mark }}</div>{% endif %}{% else %}на линии{% endif %}{% if a.mating_date %}<div class="muted small">ссажены {{ a.mating_date|date:"d.m.Y" }}</div>{% endif %}</td>
     {% if can_edit %}
     <td>
@@ -62,6 +64,7 @@
   <p class="muted small">Травма и болезнь делают клетку красной, агрессия – жёлтой.</p>
   <form method="post" action="{% url 'cage_marks' cage.pk %}">
     {% csrf_token %}
+    <input type="hidden" name="marks_snapshot" value="{{ form.marks_snapshot }}">
     <input type="hidden" name="pregnancy_initial" value="">
     {% include "vivarium/_health_mark_fields.html" %}
     <h3>Выделить клетку</h3>

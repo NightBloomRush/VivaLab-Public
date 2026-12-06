@@ -266,7 +266,15 @@ def serve(port, identity, version, args):
 
     django.setup()
     from django.core.management import call_command
+    from disksync.service import SyncError, get_service
+    from disksync.yadisk import DiskError
 
+    service = get_service()
+    if service is not None:
+        try:
+            service.recover_before_first_run()
+        except (SyncError, DiskError) as error:
+            raise LaunchError(f"Не удалось открыть общую базу. {error}") from error
     call_command("migrate", interactive=False, verbosity=0)
     if listening(port):
         port, running = choose_server(identity)

@@ -1,43 +1,36 @@
 {% extends "vivarium/base.html" %}
-{% block title %}Переместить {{ animal.label }}{% endblock %}
+{% block title %}{% if animal.cage %}Переместить {{ animal.label }}{% else %}Поместить {{ animal.label }} в клетку{% endif %}{% endblock %}
 {% block section_name %}Перемещение{% endblock %}
 {% block content %}
-{% url 'cage_list' as cage_list_url %}
-<a class="back-link" href="{% if destination %}{{ cage_list_url }}{% else %}{{ animal.get_absolute_url }}{% endif %}">{% include "vivarium/_icon.html" with name="arrow" %} {% if destination %}К списку клеток{% else %}Карточка {{ animal.label }}{% endif %}</a>
-<div class="page-heading"><div><h1>Переместить {{ animal.label }}</h1>
-{% if destination %}<p class="move-route">Клетка <strong>{{ animal.cage }}</strong> → клетка <strong>{{ destination }}</strong></p>
+<a class="back-link" href="{{ back_url }}">{% include "vivarium/_icon.html" with name="arrow" %} {% if from_cage %}К выбору животного{% elif destination %}К списку клеток{% else %}Карточка {{ animal.label }}{% endif %}</a>
+<div class="page-heading"><div><h1>{% if animal.cage %}Переместить {{ animal.label }}{% else %}Поместить {{ animal.label }} в клетку{% endif %}</h1>
+{% if destination %}<p class="move-route">{% if animal.cage %}Клетка <strong>{{ animal.cage }}</strong>{% else %}Без клетки{% endif %} → клетка <strong>{{ destination }}{% if allow_mixed_species %} ({{ destination.get_species_display|lower }}){% endif %}</strong></p>
 {% elif animal.cage %}<p class="muted">Сейчас в клетке <a href="{{ animal.cage.get_absolute_url }}">{{ animal.cage }}</a>.</p>{% endif %}
 </div></div>
 
 {% if verdicts %}
-<ul class="verdicts">{% for v in verdicts %}<li class="verdict {{ v.level }}">{{ v.text }}</li>{% endfor %}</ul>
+<ul class="verdicts" data-move-verdicts>{% for v in verdicts %}<li class="verdict {{ v.level }}">{{ v.text }}</li>{% endfor %}</ul>
 {% endif %}
 
 <div class="panel form-panel">
   <form method="post">
     {% csrf_token %}
-    {% if destination %}<input type="hidden" name="available" value="{{ animal.count }}">{% endif %}
+    <input type="hidden" name="available" value="{{ animal.count }}">
+    {% if not destination %}<input type="hidden" name="source" value="{{ animal.cage_id|default_if_none:'' }}">{% endif %}
     {{ form.non_field_errors }}
     {% if not destination %}
-    <fieldset class="move-target-fields">
-      <legend>Клетка назначения {% include "vivarium/_required_star.html" %}</legend>
-      <p class="muted small">Выберите клетку или введите номер новой.</p>
-      <p><label for="{{ form.target.id_for_label }}">Существующая клетка</label>{{ form.target }}{{ form.target.errors }}</p>
-      <p><label for="{{ form.new_cage.id_for_label }}">Номер новой клетки</label>{{ form.new_cage }}{{ form.new_cage.errors }}</p>
-    </fieldset>
+    {% include "vivarium/_cage_destination_fields.html" with existing_cage=form.target new_cage=form.new_cage required=True %}
     {% endif %}
     {% if form.count.is_hidden %}{{ form.count }}<p>Животных к переносу: 1.</p>{{ form.count.errors }}
     {% else %}<p>{{ form.count.label_tag }} {{ form.count }} <span class="muted small">из {{ animal.count }}</span> {{ form.count.errors }}
     {% if destination %}<output for="{{ form.count.id_for_label }}" class="muted small move-preview" data-move-preview></output>{% endif %}</p>{% endif %}
-    {% if confirm %}
-      <p><label>
-        <input type="checkbox" name="confirm"{% if risk_confirmation %} value="{{ risk_confirmation }}"{% endif %} required>
-        {% if risk_confirmation %}Понимаю риск драки и подтверждаю перенос{% else %}{{ form.confirm.label }}{% endif %}
-        {% include "vivarium/_required_star.html" %}
-      </label></p>
+    {% if housing.required %}
+      <fieldset class="move-confirmation" data-move-confirmation>
+        {% include "vivarium/_housing_confirmation.html" with confirm_label=form.confirm.label fight_label="Понимаю риск драки и подтверждаю перенос" %}
+      </fieldset>
     {% endif %}
-    <button class="btn">{% if confirm %}Подтвердить перенос{% else %}Переместить{% endif %}</button>
-    <a class="btn secondary" href="{% if destination %}{{ cage_list_url }}{% else %}{{ animal.get_absolute_url }}{% endif %}">Отмена</a>
+    <button class="btn{% if housing.critical %} danger{% endif %}" data-move-submit="{{ move_label }}">{% if housing.required %}Подтвердить перенос{% else %}{{ move_label }}{% endif %}</button>
+    <a class="btn secondary" href="{{ back_url }}">Отмена</a>
   </form>
 </div>
 {% endblock %}

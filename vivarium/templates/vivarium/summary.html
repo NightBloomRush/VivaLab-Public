@@ -13,7 +13,7 @@
 <h3>Сейчас в виварии</h3>
 <div class="table-wrap">
 <table class="summary-table">
-  <tr><th>Линия</th><th class="num">Всего</th><th class="num">Самки</th><th class="num">Самцы</th><th class="num">Пол не определён</th><th class="num">На линии</th><th class="num">В эксперименте</th></tr>
+  <tr><th>Линия</th><th class="num">Всего</th><th class="num sex-F">Самки</th><th class="num sex-M">Самцы</th><th class="num">Пол не определён</th><th class="num">На линии</th><th class="num">В эксперименте</th></tr>
   {% for r in s.now %}
   <tr><td>{{ r.strain }}</td><td class="num"><b>{{ r.total }}</b></td><td class="num">{{ r.female }}</td><td class="num">{{ r.male }}</td><td class="num">{{ r.unsexed|default:"" }}</td><td class="num">{{ r.on_line }}</td><td class="num">{{ r.in_experiment|default:"" }}</td></tr>
   {% endfor %}
@@ -41,7 +41,7 @@
 {% if s.pairs %}
 <div class="table-wrap">
 <table class="summary-table">
-  <tr><th>Клетка</th><th>Самки</th><th>Самцы</th><th>Ссажены</th><th>Беременность</th></tr>
+  <tr><th>Клетка</th><th class="sex-F">Самки</th><th class="sex-M">Самцы</th><th>Ссажены</th><th>Беременность</th></tr>
   {% for p in s.pairs %}
   <tr>
     <td><a href="{{ p.cage.get_absolute_url }}">{{ p.cage }}</a></td>

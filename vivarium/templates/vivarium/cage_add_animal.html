@@ -1,0 +1,21 @@
+{% extends "vivarium/base.html" %}
+{% block title %}Добавить животное в клетку {{ cage }}{% endblock %}
+{% block section_name %}Добавить животное{% endblock %}
+{% block content %}
+<a class="back-link" href="{{ cage.get_absolute_url }}">{% include "vivarium/_icon.html" with name="arrow" %} Клетка {{ cage }}</a>
+<div class="page-heading">
+  <h1>Добавить животное в клетку {{ cage }}</h1>
+  <div class="actions"><a class="btn{% if has_animals %} secondary{% endif %}" href="{% url 'animal_create' %}?cage={{ cage.pk }}">Создать новую запись</a></div>
+</div>
+<div class="panel form-panel">
+  {% if has_animals %}
+  <form method="get">
+    <p>{{ form.animal.label_tag }} {{ form.animal }}</p>
+    {{ form.animal.errors }}
+    <button class="btn">Продолжить</button>
+  </form>
+  {% else %}
+  <p>Нет животных, которых можно подсадить в эту клетку.</p>
+  {% endif %}
+</div>
+{% endblock %}

@@ -8,7 +8,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from vivarium.views import nav_context
 
 from .forms import UserCreateForm, UserEditForm
-from .roles import ROLE_HINTS, ROLE_LABELS, admin_required, display_name, editor_required, role_of, set_role
+from .roles import ROLE_HINTS, ROLE_LABELS, admin_required, assigned_role, display_name, editor_required, set_role
 
 
 class LoginView(auth_views.LoginView):
@@ -19,7 +19,7 @@ class LoginView(auth_views.LoginView):
 @admin_required
 def user_list(request):
     users = User.objects.prefetch_related("groups").order_by("-is_active", "last_name", "first_name", "username")
-    rows = [{"user": u, "role": ROLE_LABELS[role_of(u) or "viewer"]} for u in users]
+    rows = [{"user": u, "role": ROLE_LABELS[assigned_role(u)]} for u in users]
     return render(request, "accounts/users.html", {"rows": rows, "hints": [(ROLE_LABELS[r], h) for r, h in ROLE_HINTS.items()], **nav_context()})
 
 
@@ -42,7 +42,8 @@ def user_edit(request, pk):
     if request.method == "POST":
         if form.is_bound and form.is_valid():
             user = form.save()
-            set_role(user, form.cleaned_data["role"])
+            if "role" in form.changed_data:
+                set_role(user, form.cleaned_data["role"])
             messages.success(request, f"Изменения для {display_name(user)} сохранены.")
             return redirect("user_list")
         if password_form.is_bound and password_form.is_valid():

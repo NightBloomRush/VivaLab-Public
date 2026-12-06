@@ -1,0 +1,27 @@
+{% extends "vivarium/base.html" %}
+{% block title %}Источники животных{% endblock %}
+{% block section_name %}Справочники{% endblock %}
+{% block content %}
+<a class="back-link" href="{% if source %}{% url 'animal_sources' %}{% else %}{% url 'dictionaries' %}{% endif %}">{% include "vivarium/_icon.html" with name="arrow" %} {% if source %}Источники животных{% else %}Справочники{% endif %}</a>
+<div class="page-heading"><h1>{% if source %}Изменить «{{ source }}»{% else %}Источники животных{% endif %}</h1></div>
+<p class="muted">Список подсказок для поля «Источник» в карточке животного.</p>
+{% if sources %}
+<div class="panel">
+  <ul>{% for item in sources %}<li><a href="{% url 'animal_source_edit' item.pk %}">{{ item }}</a></li>{% endfor %}</ul>
+</div>
+{% endif %}
+<div class="panel form-panel">
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button class="btn">{% if source %}Сохранить{% else %}Добавить источник{% endif %}</button>
+  </form>
+</div>
+{% if source %}
+<div class="panel form-panel">
+  <form method="post" action="{% url 'animal_source_delete' source.pk %}" onsubmit="return confirm('Удалить источник «{{ source|escapejs }}»?')">
+    {% csrf_token %}<button class="btn danger">Удалить источник</button>
+  </form>
+</div>
+{% endif %}
+{% endblock %}

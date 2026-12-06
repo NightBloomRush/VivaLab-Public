@@ -1,0 +1,14 @@
+{% extends "vivarium/base.html" %}
+{% block title %}Отменить правку – VivaLab{% endblock %}
+{% block content %}
+<h1>Отменить текущую правку?</h1>
+<div class="panel">
+  <p>VivaLab восстановит данные на этом ПК до начала правки. Все изменения за эту правку будут отменены.</p>
+  <form method="post" data-cloud-action class="actions">
+    {% csrf_token %}
+    <input type="hidden" name="edit_token" value="{{ edit_token }}">
+    <button class="btn danger">Отменить все изменения</button>
+    <a class="btn secondary" href="{% url 'disksync:status' %}">Продолжить правку</a>
+  </form>
+</div>
+{% endblock %}

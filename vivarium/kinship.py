@@ -20,12 +20,15 @@ ANCESTOR_NAMES = {
     1: ("мать", "отец", "родитель"),
     2: ("бабушка", "дедушка", "предок"),
     3: ("прабабушка", "прадедушка", "предок"),
+    4: ("прапрабабушка", "прапрадедушка", "предок"),
 }
 DESCENDANT_NAMES = {
     1: ("дочь", "сын", "потомок"),
     2: ("внучка", "внук", "потомок"),
     3: ("правнучка", "правнук", "потомок"),
+    4: ("праправнучка", "праправнук", "потомок"),
 }
+COUSIN_DEGREES = {2: "двоюродные", 3: "троюродные", 4: "четвероюродные"}
 COLLATERAL_NAMES = {
     (1, 2): (("тётя", "дядя", "тётя или дядя"), ("племянница", "племянник", "племянница или племянник")),
     (1, 3): (
@@ -115,14 +118,13 @@ class Kinship:
             if b not in DESCENDANT_NAMES:
                 return f"предок и потомок ({b} поколений)"
             return f"{ancestor_name(b, first_sex)} и {sexed_name(second_sex, DESCENDANT_NAMES[b])}"
-        if a == b and a <= 3:
+        if a == b and (a == 1 or a in COUSIN_DEGREES):
             siblings = "братья и сёстры"
             if first_sex in SEX_INDEX and second_sex in SEX_INDEX:
                 siblings = sexed_name(first_sex, ("сёстры", "братья", "")) if first_sex == second_sex else "брат и сестра"
             if a == 1:
                 return f"родные {siblings}" if self.full_siblings else f"{siblings} с одним общим родителем"
-            degree = "двоюродные" if a == 2 else "троюродные"
-            return f"{degree} {siblings}"
+            return f"{COUSIN_DEGREES[a]} {siblings}"
         if (a, b) in COLLATERAL_NAMES:
             older, younger = COLLATERAL_NAMES[a, b]
             return f"{sexed_name(first_sex, older)} и {sexed_name(second_sex, younger)}"

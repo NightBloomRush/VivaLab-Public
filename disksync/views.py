@@ -13,7 +13,7 @@ from django.http import FileResponse, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_POST, require_safe
+from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from accounts.roles import admin_required, display_name, editor_required, is_admin
 from vivarium.views import nav_context
@@ -55,10 +55,13 @@ def status(request):
             context["cloud_pending"] = not (
                 sync["conflict"] or sync["connection_timed_out"] or service.remote.auth_failed
             ) and (
-                sync["offline_edit"] or sync["finish_pending"] or sync["dirty"]
+                sync["offline_edit"] or sync["finish_pending"] or sync.get("cancel_pending") or sync.get("lock_to_release")
+                or (sync["dirty"] and not sync.get("edit_token"))
                 or sync["online"] is not True or sync["other"]
             )
             if cloud != "banner":
+                if sync["conflict"]:
+                    sync["conflict_version"] = service.conflict_version(service.remote.sha256)
                 context["local_backups"] = service.local_backups()[:10]
                 context["cloud_backups"] = service.cached_cloud_backups
                 context["db_path"] = service.db_path
@@ -118,6 +121,28 @@ def save_ready(request):
     return HttpResponse(status=204)
 
 
+@never_cache
+@require_http_methods(["GET", "POST"])
+@editor_required
+def cancel_edit(request):
+    service = get_service()
+    state = service.state() if service is not None else None
+    if state is None or not state.can_cancel:
+        messages.error(request, "Сейчас нет правки, которую можно отменить.")
+    elif request.method == "GET" and request.GET.get("edit") == state.edit_token:
+        return render(request, "disksync/cancel_edit.html", {**nav_context(), "edit_token": state.edit_token})
+    elif request.method == "POST":
+        try:
+            service.cancel_edit(request.POST.get("edit_token"))
+        except SyncError as error:
+            messages.error(request, str(error))
+        else:
+            messages.success(request, "Все изменения за эту правку отменены.")
+    else:
+        messages.error(request, "Откройте отмену текущей правки заново.")
+    return redirect("disksync:status")
+
+
 @require_POST
 def action(request, action):
     service = get_service()
@@ -149,22 +174,22 @@ def action(request, action):
                 messages.success(request, "Загружена новая версия базы." if got else "На этом ПК уже последняя версия базы.")
         elif action == "verify":
             results = service.verify_backups()
-            if any(r["ok"] is False for r in results.values()):
-                messages.error(request, "Резервная копия не прошла проверку. Подробности – в разделе «Резервные копии».")
-            else:
-                messages.success(request, "Резервные копии проверены. Подробности – в разделе «Резервные копии».")
+            for key, title in (("local", "На этом ПК"), ("cloud", "В облаке")):
+                result = results[key]
+                level = {True: messages.SUCCESS, False: messages.ERROR, None: messages.WARNING}[result["ok"]]
+                messages.add_message(request, level, f"{title} – {result['text']}.")
         elif action == "break":
-            lock = service.break_lock()
+            lock = service.break_lock(expected=request.POST.get("lock_id", ""))
             who = lock.label if lock else "никого"
             messages.success(request, f"Блокировка снята (была у {who}). Теперь можно начать правку.")
         elif action == "keep-cloud":
-            service.resolve_conflict("cloud")
+            service.resolve_conflict("cloud", expected=request.POST.get("conflict_version", ""))
             messages.success(request, "Взята версия из облака. Прежняя база этого ПК сохранена в local/backups.")
         elif action == "keep-local":
             if request.POST.get("confirm") != "1":
                 messages.error(request, "Отметьте, что понимаете: версия в облаке будет заменена.")
                 return back
-            service.resolve_conflict("local")
+            service.resolve_conflict("local", expected=request.POST.get("conflict_version", ""))
             messages.success(request, "В облако записана версия этого ПК. Прежняя облачная версия – в резервных копиях.")
         else:
             messages.error(request, "Неизвестное действие.")

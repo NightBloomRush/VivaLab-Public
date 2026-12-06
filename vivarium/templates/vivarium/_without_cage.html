@@ -1,0 +1,23 @@
+<section id="without-cage" aria-label="Животные без клетки" hidden>
+  <div class="panel" data-without-cage-list{% if not without_cage %} hidden{% endif %}>
+    <ul class="cage-animals without-cage-animals">
+      {% for a in without_cage %}
+      <li data-without-cage-animal data-animal-count="{{ a.count }}" data-search="{{ a.label }} {{ a.strain }} {{ a.strain.get_species_display }} {{ a.experiment.name }}">
+        <div>
+          <div class="cage-animal-main">
+            {% include "vivarium/_animal_link.html" %}
+            {% include "vivarium/_sex.html" %}
+            {% if a.count > 1 %}<span class="muted">×{{ a.count }}</span>{% endif %}
+            {% include "vivarium/_animal_badges.html" %}
+          </div>
+          <div class="cage-animal-meta">{{ a.strain.get_species_display }} · {{ a.strain }}{% if a.birth_date %} · {{ a.birth_date|date:"d.m.Y" }}{% endif %}{% if a.experiment %} · {{ a.experiment }}{% endif %}</div>
+        </div>
+        {% if can_edit %}<a class="btn secondary" href="{% url 'animal_move' a.pk %}" aria-label="Поместить {{ a.label }} в клетку">Поместить в клетку</a>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+  <div class="empty-state" data-without-cage-empty{% if without_cage %} hidden{% endif %}>
+    <strong>{% if without_cage %}Животные не найдены{% else %}Все животные в клетках{% endif %}</strong>
+  </div>
+</section>

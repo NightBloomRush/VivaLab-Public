@@ -29,7 +29,9 @@ class SessionActivityMiddleware:
 
 def viewer_allowed(path):
     # Вход, выход, «Выключить программу» и «Проверить обновления» (скачать свежую базу) — не изменение данных.
-    return path in (reverse("login"), reverse("logout"), reverse("quit"), reverse("disksync:action", args=["pull"]))
+    return path in (
+        reverse("login"), reverse("logout"), reverse("admin:logout"), reverse("quit"), reverse("disksync:action", args=["pull"]),
+    )
 
 
 class RoleMiddleware:

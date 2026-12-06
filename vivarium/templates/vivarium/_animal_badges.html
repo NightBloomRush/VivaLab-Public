@@ -1,6 +1,4 @@
-{% if a.gfp == 'pos' %}<span class="badge gfp">GFP+</span>
-{% elif a.gfp == 'mixed' %}<span class="badge mixed" title="{{ a.gfp_note|default:'Разный GFP у животных в записи' }}">Смешанная группа</span>
-{% elif a.gfp == 'unknown' and a.status != 'ancestor' %}<span class="badge mixed">GFP не определён</span>{% endif %}
+{% for trait in a.visible_trait_marks %}<span class="badge{% if trait.value == 'pos' %} gfp{% elif trait.value == 'mixed' or trait.value == 'unknown' %} mixed{% endif %}"{% if trait.note %} title="{{ trait.note }}"{% endif %}>{{ trait.display }}</span>{% endfor %}
 {% if a.pregnant %} <span class="badge pink">беременна</span>{% endif %}
 {% for mark in a.marks %} <span class="badge {{ mark.level }}"{% if mark.note %} title="{{ mark.note }}"{% endif %}>{{ mark.title }}</span>{% endfor %}
 {% if a.highlight %} <span class="badge hl hl-{{ a.highlight }}"{% if a.highlight_note %} title="{{ a.highlight_note }}"{% endif %}>{{ a.highlight_note|default:"выделено"|truncatechars:24 }}</span>{% endif %}

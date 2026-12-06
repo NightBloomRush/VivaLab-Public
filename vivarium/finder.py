@@ -7,10 +7,12 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
+from django.db.models import Q
+
 from .kinship import Kinship, format_percentage, has_incomplete_pedigree
 from .labels import LOOKALIKES
-from .models import Animal, Cage, Note
-from .rules import assess_pair, has_blocks, parent_map
+from .models import Animal, Cage, Note, Trait
+from .rules import assess_pair, has_blocks, parent_map, preload_breeding_lines
 
 SEARCH_LIMIT = 100  # больше совпадений не показываем: значит, запрос слишком общий
 
@@ -61,7 +63,7 @@ def search(query):
     found = []
     text_matches = []
     words = query.casefold()
-    for a in Animal.objects.select_related("cage", "strain", "mother", "father"):
+    for a in Animal.objects.select_related("cage", "strain__trait_1", "strain__trait_2", "mother", "father"):
         rank = _rank(key, a.label)
         if rank is not None:
             found.append((rank, status_order.get(a.status, 3), -(a.birth_date or date.min).toordinal(), a.pk, a))
@@ -89,15 +91,15 @@ def search(query):
 def available_animals():
     return Animal.objects.filter(
         status=Animal.Status.ALIVE, experiment__isnull=True, pregnant=False, cage__isnull=False,
-    ).select_related("cage", "strain")
+    ).select_related("cage", "strain__trait_1", "strain__trait_2")
 
 
 def paired_cages():
     sexes = defaultdict(set)
     occupants = Animal.objects.filter(status=Animal.Status.ALIVE, cage__isnull=False).order_by()
-    for cage_id, sex in occupants.values_list("cage_id", "sex"):
-        sexes[cage_id].add(sex)
-    return {cage_id for cage_id, present in sexes.items() if {Animal.Sex.FEMALE, Animal.Sex.MALE} <= present}
+    for cage_id, species, sex in occupants.values_list("cage_id", "strain__species", "sex"):
+        sexes[cage_id, species].add(sex)
+    return {cage_id for (cage_id, _), present in sexes.items() if {Animal.Sex.FEMALE, Animal.Sex.MALE} <= present}
 
 
 def breeding_unavailability(animal, paired):
@@ -149,7 +151,8 @@ def suggest_partners(animal, *, paired=None):
         return PartnerSuggestions(animal, unavailable=f"Автоподбор недоступен – {reason}.")
 
     sex = Animal.Sex.MALE if animal.sex == Animal.Sex.FEMALE else Animal.Sex.FEMALE
-    candidates = available_animals().filter(strain__species=animal.species, sex=sex).exclude(cage_id__in=paired)
+    candidates = list(available_animals().filter(strain__species=animal.species, sex=sex).exclude(cage_id__in=paired))
+    preload_breeding_lines([animal, *candidates])
     parents = parent_map()
     source_incomplete = has_incomplete_pedigree(animal.pk, parents)
     result = PartnerSuggestions(animal)
@@ -162,7 +165,7 @@ def suggest_partners(animal, *, paired=None):
             continue
         result.candidates.append(PartnerCandidate(
             other, relationship, source_incomplete or has_incomplete_pedigree(other.pk, parents),
-            [v.text for v in verdicts if v.level == "warn"],
+            [v.text for v in verdicts if v.level in ("warn", "critical")],
         ))
     result.candidates.sort(key=PartnerCandidate.sort_key)
     return result
@@ -190,7 +193,37 @@ class PickResult:
         return max(0, (self.need or 0) - self.total)
 
 
-def pick_animals(strain=None, sex="", gfp="", age_from=None, age_to=None, need=None, today=None):
+def filter_trait(animals, selection, *, legacy_negative=False):
+    if not selection:
+        return animals
+    key, value = selection.split(":", 1)
+    if key == "gfp":  # Параметр в старых ссылках.
+        trait = Trait.objects.filter(legacy_gfp=True).first()
+        if trait is None:
+            values = (value, Animal.Gfp.NA) if legacy_negative and value == Animal.Gfp.NEGATIVE else (value,)
+            return animals.filter(gfp__in=values)
+    else:
+        trait = Trait.objects.filter(pk=key).first()
+    if trait is None:
+        return animals.none()
+    assigned = Q(strain__trait_1=trait) | Q(strain__trait_2=trait)
+    if trait.legacy_gfp:
+        if value == Animal.Gfp.NA:
+            return animals.exclude(assigned)
+        status = Q(gfp=value)
+        if value == Animal.Gfp.UNKNOWN:
+            status |= Q(gfp=Animal.Gfp.NA)
+        if value == Animal.Gfp.NEGATIVE and legacy_negative:
+            return animals.filter(status & assigned | ~assigned)
+    else:
+        lookup = f"trait_values__{trait.field_name}"
+        status = Q(**{lookup: value})
+        if value == Animal.Gfp.UNKNOWN:
+            status |= Q(**{f"{lookup}__isnull": True})
+    return animals.filter(assigned & status)
+
+
+def pick_animals(strain=None, sex="", gfp="", age_from=None, age_to=None, need=None, today=None, trait=""):
     """Свободные животные: живые, сидят в клетке, не в эксперименте, не в размножении, не беременные.
 
     В размножении — клетка «Б…» или клетка, где самцы сидят с самками (старые пары крыс вида G1+E1).
@@ -202,10 +235,9 @@ def pick_animals(strain=None, sex="", gfp="", age_from=None, age_to=None, need=N
     qs = available_animals().order_by("birth_date", "label")
     if strain is not None:
         qs = qs.filter(strain=strain)
-    if gfp == Animal.Gfp.POSITIVE:
-        qs = qs.filter(gfp=Animal.Gfp.POSITIVE)
-    elif gfp == Animal.Gfp.NEGATIVE:
-        qs = qs.filter(gfp__in=[Animal.Gfp.NEGATIVE, Animal.Gfp.NA])
+    if gfp:
+        qs = filter_trait(qs, f"gfp:{gfp}", legacy_negative=True)
+    qs = filter_trait(qs, trait, legacy_negative=True)
     if age_from is not None or age_to is not None:
         qs = qs.exclude(birth_date__isnull=True)
         if age_from is not None:

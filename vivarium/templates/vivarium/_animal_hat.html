@@ -1,1 +1,1 @@
-{% if hat %}<span class="animal-hat animal-hat-{{ hat }}"{% if hat_label %} role="img" aria-label="Шапочка: {{ hat_label }}" title="{{ hat_label }}"{% else %} aria-hidden="true"{% endif %}></span>{% endif %}
+{% if hat %}<span class="animal-hat animal-hat-{{ hat }}"{% if hat_label %} role="img" aria-label="Шапочка: {{ hat_label }}"{% else %} aria-hidden="true"{% endif %}>{% if hat == 'santa' %}<span class="hat-pom" aria-hidden="true"></span>{% endif %}</span>{% endif %}

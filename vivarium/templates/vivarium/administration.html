@@ -1,0 +1,53 @@
+{% extends "vivarium/base.html" %}
+{% block title %}Администрирование{% endblock %}
+{% block section_name %}Администрирование{% endblock %}
+{% block content %}
+<div class="page-heading"><h1>Администрирование</h1></div>
+
+<div class="admin-panels">
+  <section class="panel admin-panel">
+    <h2>Настройки и доступ</h2>
+    <ul>
+      <li><a href="{% url 'user_list' %}">Пользователи и роли</a></li>
+      <li><a href="{% url 'admin:auth_user_changelist' %}">Подробные настройки пользователей</a></li>
+      <li><a href="{% url 'admin:auth_group_changelist' %}">Группы и разрешения</a></li>
+      <li><a href="{% url 'dictionaries' %}">Линии и совместимость</a></li>
+      <li><a href="{% url 'trait_settings' %}">Признаки линий</a></li>
+      <li><a href="{% url 'animal_sources' %}">Источники животных</a></li>
+      <li><a href="{% url 'housing_settings' %}">Правила ссаживания</a></li>
+      <li><a href="{% url 'notification_settings' %}">Сроки и пороги оповещений</a></li>
+    </ul>
+  </section>
+
+  <section class="panel admin-panel">
+    <h2>База и резервные копии</h2>
+    <ul>
+      <li><a href="{% url 'disksync:status' %}">Облако и резервные копии</a></li>
+      <li><a href="{% url 'import_database' %}">Загрузить базу VivaLab</a></li>
+      <li><a href="{% url 'registry_download' %}">Скачать реестр в Excel</a></li>
+    </ul>
+  </section>
+
+  <section class="panel admin-panel">
+    <h2>Работа вивария</h2>
+    <ul>
+      <li><a href="{% url 'alert_list' %}">Оповещения{% if urgent_count %} <span class="badge danger">срочных {{ urgent_count }}</span>{% endif %}</a></li>
+      <li><a href="{{ without_cage_url }}">Животные без клетки <span class="badge {% if without_cage_count %}danger{% else %}neutral{% endif %}">{{ without_cage_count }}</span></a></li>
+      <li><a href="{% url 'admin:vivarium_customalert_changelist' %}">Свои оповещения</a></li>
+      <li><a href="{% url 'admin:vivarium_transferplan_changelist' %}">Планы перевода в эксперименты</a></li>
+    </ul>
+  </section>
+
+  <section class="panel admin-panel">
+    <h2>Реестр и история</h2>
+    <ul>
+      <li><a href="{% url 'admin:vivarium_animal_changelist' %}">Животные, архив и предки</a></li>
+      <li><a href="{% url 'admin:vivarium_cage_changelist' %}">Клетки</a></li>
+      <li><a href="{% url 'admin:vivarium_experiment_changelist' %}">Эксперименты</a></li>
+      <li><a href="{% url 'admin:vivarium_event_changelist' %}">История изменений</a></li>
+      <li><a href="{% url 'admin:vivarium_note_changelist' %}">Заметки</a></li>
+      <li><a href="{% url 'admin:vivarium_importissue_changelist' %}">Ручные замечания</a></li>
+    </ul>
+  </section>
+</div>
+{% endblock %}

@@ -4,18 +4,18 @@
 {% block content %}
 <a class="back-link" href="{{ back }}">{% include "vivarium/_icon.html" with name="arrow" %} {% if kind == 'cage' %}Клетка{% else %}Карточка{% endif %} {{ object.label }}</a>
 <div class="page-heading"><div><div class="eyebrow">Исправление ошибок</div>
-<h1>Удалить {% if kind == 'cage' %}клетку {{ object }}{% else %}запись {{ object }}{% endif %}</h1>
+<h1>Удалить {% if kind == 'cage' %}клетку {{ object }}{% else %}запись {% include "vivarium/_animal_reference.html" with a=object only %}{% endif %}</h1>
 <p class="muted">Удаление – для записей, внесённых по ошибке. Если животное погибло или выбраковано, используйте «Выбытие»: запись уйдёт в архив, и по ней можно будет искать связанные случаи гибели.</p></div></div>
 
 <div class="panel form-panel">
   {% if kind == 'animal' and children %}
     <ul class="verdicts"><li class="verdict block">У этой записи есть потомки – удалить её нельзя, иначе у них пропадёт родитель и сломается расчёт родства.</li></ul>
-    <p>Потомки: {% for c in children %}<a href="{{ c.get_absolute_url }}">{{ c }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}.</p>
+    <p>Потомки: {% for a in children %}<a href="{{ a.get_absolute_url }}">{% include "vivarium/_animal_reference.html" with a=a only %}</a>{% if not forloop.last %}, {% endif %}{% endfor %}.</p>
     <p class="muted">Если запись ошибочна, исправьте её («Изменить»).</p>
     <a class="btn secondary" href="{{ back }}">Назад</a>
   {% elif kind == 'cage' and occupants %}
     <ul class="verdicts"><li class="verdict block">В клетке есть животные (в том числе выбывшие в архив) – удалить её нельзя.</li></ul>
-    <p>{% for a in occupants %}<a href="{{ a.get_absolute_url }}">{{ a }}</a> <span class="muted small">({{ a.get_status_display }})</span>{% if not forloop.last %}, {% endif %}{% endfor %}</p>
+    <p>{% for a in occupants %}<a href="{{ a.get_absolute_url }}">{% include "vivarium/_animal_reference.html" with a=a only %}</a> <span class="muted small">({{ a.get_status_display }})</span>{% if not forloop.last %}, {% endif %}{% endfor %}</p>
     <a class="btn secondary" href="{{ back }}">Назад</a>
   {% else %}
     <p>Запись будет удалена насовсем.{% if notes_count %} Вместе с ней удалятся заметки: {{ notes_count }}.{% endif %} Вернуть её можно только из резервной копии базы.</p>

@@ -2,8 +2,8 @@
   {% for a in c.animals %}
   <li>
     <div class="cage-animal-main">
-      {% if can_edit %}<a class="move-handle" href="{% url 'animal_move' a.pk %}" draggable="true" data-move-link aria-label="Переместить {{ a.label }}" title="Перетащить или выбрать клетку">{% include "vivarium/_icon.html" with name="grip" %}</a>{% endif %}
-      <span class="cage-animal-name animal-name">{% include "vivarium/_animal_avatar.html" with species=a.species gfp=a.gfp hat=a.hat hat_label=a.get_hat_display compact=True only %}<span>{% if link_animals %}<a href="{{ a.get_absolute_url }}">{{ a.label }}</a>{% else %}{{ a.label }}{% endif %}{% if a.count > 1 %} <span class="muted">×{{ a.count }}</span>{% endif %}</span></span>
+      {% if can_edit %}<a class="move-handle" href="{% url 'animal_move' a.pk %}" draggable="true" data-move-link data-animal-species="{{ a.species }}" aria-label="Переместить {{ a.label }}" title="Перетащить или выбрать клетку">{% include "vivarium/_icon.html" with name="grip" %}</a>{% endif %}
+      <span class="cage-animal-name animal-name">{% include "vivarium/_animal_avatar.html" with species=a.species positive_trait=a.positive_trait hat=a.hat hat_label=a.get_hat_display compact=True only %}<span>{% if link_animals %}<a href="{{ a.get_absolute_url }}">{{ a.label }}</a>{% else %}{{ a.label }}{% endif %}{% if a.count > 1 %} <span class="muted">×{{ a.count }}</span>{% endif %}</span></span>
       {% include "vivarium/_sex.html" %}
       {% include "vivarium/_animal_badges.html" %}
     </div>

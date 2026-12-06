@@ -4,15 +4,15 @@
 {% block content %}
 <a class="back-link" href="{% if back_experiment %}{{ back_experiment.get_absolute_url }}{% else %}{{ animal.get_absolute_url }}{% endif %}">{% include "vivarium/_icon.html" with name="arrow" %} {% if back_experiment %}Эксперимент {{ back_experiment }}{% else %}Карточка {{ animal.label }}{% endif %}</a>
 <div class="page-heading"><div><div class="eyebrow">{% if animal.experiment %}Сейчас: {{ animal.experiment_display }}{% if animal.ear_mark %}, метка: {{ animal.ear_mark }}{% endif %}{% else %}Сейчас на линии{% endif %}</div>
-<h1>{% if plan %}Подтвердить перевод{% elif animal.experiment %}Изменить группу{% else %}В эксперимент{% endif %} · {{ animal.label }}</h1>
-<p class="muted">{% if plan %}Запланировано на {{ plan.planned_date|date:"d.m.Y" }}.{% elif animal.experiment %}Чтобы вернуть животных на линию, в списке «Эксперимент» выберите «На линии».{% else %}Выберите эксперимент и группу.{% endif %}</p></div></div>
+<h1>{% if creating_group %}Создать группу{% elif plan %}Подтвердить перевод{% elif animal.experiment %}Изменить группу{% else %}В эксперимент{% endif %} · {{ animal.label }}</h1>
+{% if not creating_group %}<p class="muted">{% if plan %}Запланировано на {{ plan.planned_date|date:"d.m.Y" }}.{% elif animal.experiment %}Чтобы вернуть животных на линию, в списке «Эксперимент» выберите «На линии».{% else %}Выберите эксперимент и группу.{% endif %}</p>{% endif %}</div></div>
 <div class="panel form-panel">
   <form method="post">
     {% csrf_token %}
     {{ form.as_p }}
     <datalist id="exp-groups">{% for g in groups %}<option value="{{ g }}">{% endfor %}</datalist>
     <datalist id="ear-marks">{% for m in marks %}<option value="{{ m }}">{% endfor %}</datalist>
-    <button class="btn">{% if plan %}Подтвердить перевод{% else %}Сохранить{% endif %}</button>
+    {% if form.stale %}<a class="btn" href="{{ request.get_full_path }}">Открыть свежую форму</a>{% else %}<button class="btn">{% if creating_group %}Создать группу{% elif plan %}Подтвердить перевод{% else %}Сохранить{% endif %}</button>{% endif %}
     <a class="btn secondary" href="{% if back_experiment %}{{ back_experiment.get_absolute_url }}{% else %}{{ animal.get_absolute_url }}{% endif %}">Отмена</a>
   </form>
   {% if not form.experiment.field.queryset %}<p class="muted small">Текущих экспериментов нет. <a href="{% url 'experiment_create' %}">Создать эксперимент</a>.</p>{% endif %}

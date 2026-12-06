@@ -16,6 +16,7 @@ from accounts.roles import ADMIN, set_role
 
 from .config import authorize_url, client_id, extract_token, write_config
 from .service import CONNECT_TIMEOUT_MESSAGE, SyncError, get_service, local_writes, reset_service
+from .yadisk import DiskError
 
 
 def needs_first_run():
@@ -114,6 +115,9 @@ def start_admin(request):
     if not form.is_valid():
         return page(request, "start_admin.html", form=form)
     try:
+        service = get_service()
+        if service is not None:
+            service.recover_before_first_run()
         with local_writes, transaction.atomic():
             if not needs_first_run():
                 return redirect("login")
@@ -122,7 +126,7 @@ def start_admin(request):
                 service.begin_local_edit(form.cleaned_data["first_name"], include_local_base=True)
             user = form.save()
             set_role(user, ADMIN)
-    except SyncError as e:
+    except (SyncError, DiskError) as e:
         return page(request, "start_admin.html", form=form, error=str(e))
     if service is not None:
         service.ensure_started()

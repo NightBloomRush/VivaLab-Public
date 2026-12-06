@@ -2,7 +2,7 @@
 {% load static %}
 {% block title %}Обзор вивария{% endblock %}
 {% block section_name %}Обзор вивария{% endblock %}
-{% block extra_head %}<link rel="stylesheet" href="{% static 'vivarium/overview.css' %}?v=2">{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'vivarium/overview.css' %}?v=3">{% endblock %}
 {% block content %}
 <div class="page-heading overview-heading">
   <h1>Обзор вивария</h1>
@@ -21,7 +21,7 @@
     <input type="hidden" name="sort" value="{{ sort }}">
     <div>
       <label for="overview-query">Поиск в таблице</label>
-      <input type="search" id="overview-query" name="q" value="{{ query }}" placeholder="Номер, линия или эксперимент">
+      <input type="search" id="overview-query" name="q" value="{{ query }}" placeholder="№ клетки, № животного, линия или эксперимент">
     </div>
     <div>
       <label for="overview-status">Записи</label>
@@ -76,9 +76,8 @@
             {% else %}<span class="muted">Без клетки</span>{% endif %}
           </td>
           <th scope="row" class="overview-col-label{% if a.highlight %} hl-{{ a.highlight }} overview-highlight{% endif %}">
-            <a href="{{ a.get_absolute_url }}">{{ a.label }}</a>
+            {% include "vivarium/_animal_link.html" %}
             {% if a.ear_mark %}<small>Метка · {{ a.ear_mark }}</small>{% endif %}
-            {% if a.hat %}<small>Шапочка · {{ a.get_hat_display }}</small>{% endif %}
           </th>
           <td class="{% if a.experiment_id %}overview-experiment{% elif not archived %}overview-line{% endif %}">
             {% if a.experiment_id %}
@@ -90,7 +89,7 @@
           </td>
           <td>{% include "vivarium/_sex.html" with symbol_only=True %}</td>
           <td class="overview-number">{{ a.count }}</td>
-          <td{% if a.gfp == 'pos' %} class="overview-gfp"{% endif %}>{{ a.strain }}{% if a.gfp != 'na' %}<small>{{ a.gfp_display }}</small>{% endif %}{% if a.gfp_note %}<small>{{ a.gfp_note }}</small>{% endif %}</td>
+          <td{% if a.positive_trait %} class="overview-gfp"{% endif %}>{{ a.strain }}{% for trait in a.visible_trait_marks %}<small>{{ trait.display }}{% if trait.note %} · {{ trait.note }}{% endif %}</small>{% endfor %}</td>
           <td>{{ a.birth_date|date:"d.m.Y"|default:"–" }}<small>{{ a.age_display }}</small></td>
           <td>
             {% if a.mother_id or a.father_id %}
@@ -104,8 +103,8 @@
               {% endif %}
             {% endif %}
             {% if a.pedigree_raw %}<div>{{ a.pedigree_raw }}</div>{% endif %}
-            {% if a.origin %}<small>{{ a.origin }}</small>{% endif %}
-            {% if not a.mother_id and not a.father_id and not a.pedigree_raw and not a.origin %}–{% endif %}
+            {% if a.source %}<small>{{ a.source }}</small>{% endif %}
+            {% if not a.mother_id and not a.father_id and not a.pedigree_raw and not a.source %}–{% endif %}
           </td>
           <td>{{ a.mating_date|date:"d.m.Y"|default:"–" }}</td>
           <td>

@@ -10,7 +10,7 @@
 <form method="get" class="panel registry-filters">
   <input type="hidden" name="sort" value="{{ sort }}">
   {% for field in form %}
-    <div>{{ field.label_tag }}{{ field }}{{ field.errors }}</div>
+    {% if field.is_hidden %}{{ field }}{% else %}<div>{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endif %}
   {% endfor %}
   <div class="actions"><button class="btn">Показать</button> <a href="{% url 'animal_list' %}">Сбросить</a></div>
 </form>
@@ -28,12 +28,12 @@
     <tbody>
       {% for a in animals %}
         <tr>
-          <td>{% if a.cage %}<a href="{{ a.cage.get_absolute_url }}">{{ a.cage }}</a>{% else %}–{% endif %}</td>
+          <td>{% if a.cage %}<a href="{{ a.cage.get_absolute_url }}">{{ a.cage }}</a>{% else %}Без клетки{% endif %}</td>
           <td>{% include "vivarium/_animal_link.html" with tour=True %} {% include "vivarium/_animal_badges.html" %}</td>
           <td>{{ a.strain }}</td>
           <td>{% include "vivarium/_sex.html" %}</td>
           <td>{{ a.count }}</td>
-          <td>{{ a.gfp_display }}</td>
+          <td>{% for trait in a.visible_trait_marks %}{{ trait.display }}{% if trait.note %} ({{ trait.note }}){% endif %}{% if not forloop.last %}<br>{% endif %}{% empty %}–{% endfor %}</td>
           <td>{{ a.birth_date|date:"d.m.Y"|default:"–" }}</td>
           <td>{{ a.age_display }}</td>
           <td>{% if a.mother or a.father %}

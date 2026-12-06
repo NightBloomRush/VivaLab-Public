@@ -1,7 +1,7 @@
 {% if can_edit and hat_form %}
 <details class="animal-hat-picker"{% if hat_form.is_bound %} open{% endif %}>
   <summary aria-label="Выбрать шапочку" title="Выбрать шапочку">
-    {% include "vivarium/_animal_avatar.html" with species=animal.species sex=animal.sex gfp=animal.gfp hat=animal.hat hat_label=animal.get_hat_display large=True only %}
+    {% include "vivarium/_animal_avatar.html" with species=animal.species sex=animal.sex positive_trait=animal.positive_trait hat=animal.hat hat_label=animal.get_hat_display large=True only %}
     <span class="animal-hat-toggle" aria-hidden="true"></span>
   </summary>
   <form class="animal-hat-form" method="post" action="{% url 'animal_hat' animal.pk %}">
@@ -15,8 +15,8 @@
         {% for option in hat_form.hat %}
           {{ option.tag }}
           <label for="{{ option.id_for_label }}">
-            {% include "vivarium/_animal_hat.html" with hat=option.data.value only %}
-            {{ option.choice_label }}
+            <span aria-hidden="true">{% include "vivarium/_animal_avatar.html" with species=animal.species hat=option.data.value compact=True only %}</span>
+            <span class="sr-only">{{ option.choice_label }}</span>
           </label>
         {% endfor %}
       </div>
@@ -25,5 +25,5 @@
   </form>
 </details>
 {% else %}
-  {% include "vivarium/_animal_avatar.html" with species=animal.species sex=animal.sex gfp=animal.gfp hat=animal.hat hat_label=animal.get_hat_display large=True only %}
+  {% include "vivarium/_animal_avatar.html" with species=animal.species sex=animal.sex positive_trait=animal.positive_trait hat=animal.hat hat_label=animal.get_hat_display large=True only %}
 {% endif %}

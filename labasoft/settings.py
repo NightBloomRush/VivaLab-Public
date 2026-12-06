@@ -45,7 +45,7 @@ ALLOWED_HOSTS = []
 # Application definition
 
 INSTALLED_APPS = [
-    'django.contrib.admin',
+    'labasoft.admin_site.VivaLabAdminConfig',
     'django.contrib.auth',
     'django.contrib.contenttypes',
     'django.contrib.sessions',
@@ -69,6 +69,7 @@ MIDDLEWARE = [
     'disksync.middleware.EditLockMiddleware',
     'django.contrib.auth.middleware.LoginRequiredMiddleware',  # без входа — только страница входа
     'accounts.middleware.RoleMiddleware',  # «просмотр» не может отправлять формы
+    'vivarium.cage_prefixes.cache_for_read_request',
 ]
 
 ROOT_URLCONF = 'labasoft.urls'
@@ -88,6 +89,7 @@ TEMPLATES = [
                 'accounts.context_processors.roles',
                 'disksync.context_processors.disksync',
                 'vivarium.quick_start.tour_context',
+                'vivarium.recent_pages.panel_context',
             ],
         },
     },

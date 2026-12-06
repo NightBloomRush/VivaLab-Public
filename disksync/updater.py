@@ -10,7 +10,7 @@
   нет, удаляет (по MANIFEST прошлой версии). База, настройки, `.venv` и `local/` не трогаются.
 - В папке с `.git` (копия разработчика) обновление не ставится: там код берут из git.
 
-Версия — дата и время коммита и его хеш: «2026.11.18-1530-5dff548». Строки сравниваются как текст,
+Версия включает дату и время коммита до секунд, число коммитов и хеш. Строки сравниваются как текст,
 поэтому более старая версия из облака не поставится поверх новой.
 """
 
@@ -81,7 +81,8 @@ def git_version(repo):
         raise UpdateError("Есть незакоммиченные изменения: выкладывается только последний коммит. Сначала закоммитьте.")
     stamp, short = _git(repo, "log", "-1", "--format=%ct %h").decode().split()
     moment = datetime.fromtimestamp(int(stamp), timezone.utc).astimezone()
-    return f"{moment:%Y.%m.%d-%H%M}-{short}"
+    revision = int(_git(repo, "rev-list", "--count", "HEAD"))
+    return f"{moment:%Y.%m.%d-%H%M%S}-{revision:010d}-{short}"
 
 
 def make_release(archive, version):

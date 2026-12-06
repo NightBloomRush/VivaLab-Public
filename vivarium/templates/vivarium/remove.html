@@ -3,13 +3,14 @@
 {% block section_name %}Выбытие{% endblock %}
 {% block content %}
 <a class="back-link" href="{{ animal.get_absolute_url }}">{% include "vivarium/_icon.html" with name="arrow" %} Карточка {{ animal.label }}</a>
-<div class="page-heading"><div><div class="eyebrow">Архивный учёт</div><h1>Выбытие: {{ animal }}</h1>
+<div class="page-heading"><div><div class="eyebrow">Архивный учёт</div><h1>Выбытие: {% include "vivarium/_animal_reference.html" with a=animal only %}</h1>
 <p class="muted">Укажите дату и причину выбытия. Родословная сохранится в архиве.</p></div></div>
 <div class="panel form-panel">
   <form method="post">
     {% csrf_token %}
     {{ form.as_p }}
-    <button class="btn danger">Перенести в архив</button>
+    {% if form.stale %}<a class="btn" href="{{ request.path }}">Открыть свежую форму</a>
+    {% else %}<button class="btn danger">Перенести в архив</button>{% endif %}
     <a class="btn secondary" href="{{ animal.get_absolute_url }}">Отмена</a>
   </form>
 </div>

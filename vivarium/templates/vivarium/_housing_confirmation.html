@@ -1,0 +1,13 @@
+{% if housing.critical %}
+  <div class="verdict critical housing-confirmation">
+    <input type="hidden" name="confirm" value="{{ housing.token }}">
+    <label for="housing-confirm-risk">Введите <strong>ПОДТВЕРЖДАЮ</strong>, чтобы продолжить {% include "vivarium/_required_star.html" %}</label>
+    <input type="text" name="confirm_risk" id="housing-confirm-risk" autocomplete="off" required>
+  </div>
+{% elif housing.required %}
+  <p><label>
+    <input type="checkbox" name="confirm" value="{{ housing.token }}" required>
+    {% if housing.fight and fight_label %}{{ fight_label }}{% else %}{{ confirm_label }}{% endif %}
+    {% include "vivarium/_required_star.html" %}
+  </label></p>
+{% endif %}

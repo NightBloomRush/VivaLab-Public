@@ -1,0 +1,14 @@
+<div class="recent-pages" data-recent-key="{{ recent_pages_key }}"{% if remember_recent_page %} data-recent-page{% endif %}
+     {% if request.resolver_match.url_name == 'animal_detail' %}
+       data-recent-prefix="Животное "
+       data-recent-detail="{% if animal.status == 'alive' and animal.cage %}Клетка {{ animal.cage }}{% else %}{{ animal.get_status_display }}{% endif %}{% if animal.birth_date %} · {{ animal.birth_date|date:'d.m.Y' }}{% endif %}"
+     {% elif request.resolver_match.url_name == 'experiment_detail' %} data-recent-prefix="Эксперимент "{% endif %} hidden>
+  <button type="button" class="btn recent-toggle" id="recent-toggle" aria-expanded="false" aria-controls="recent-panel">
+    {% include "vivarium/_icon.html" with name="history" %} Недавние
+  </button>
+  <nav class="recent-panel" id="recent-panel" aria-labelledby="recent-title" hidden>
+    <h2 id="recent-title">Недавние страницы</h2>
+    <p class="muted small" data-recent-empty>Здесь появятся карточки и страницы, которые вы открывали.</p>
+    <ul role="list" data-recent-list hidden></ul>
+  </nav>
+</div>

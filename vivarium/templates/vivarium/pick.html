@@ -1,20 +1,43 @@
 {% extends "vivarium/base.html" %}
-{% block title %}Подбор животных{% endblock %}
+{% block title %}{% if creating_group %}Создать группу{% else %}Подбор животных{% endif %}{% endblock %}
 {% block section_name %}Подбор животных{% endblock %}
 {% block content %}
-<div class="page-heading"><div><div class="eyebrow">Для эксперимента</div><h1>Подбор животных</h1>
-<p class="muted">Кого можно взять: свободные животные нужной линии, пола и возраста, и в каких они клетках.</p>
+<div class="page-heading"><div><div class="eyebrow">Для эксперимента</div><h1>{% if creating_group %}Создать группу{% else %}Подбор животных{% endif %}</h1>
+<p class="muted">{% if creating_group %}Выберите первое животное. Название группы и количество укажете на следующем шаге.{% else %}Кого можно взять: свободные животные нужной линии, пола и возраста, и в каких они клетках.{% endif %}</p>
 {% if experiment %}<p>Эксперимент <a href="{{ experiment.get_absolute_url }}"><b>{{ experiment }}</b></a>{% if group %} · группа «{{ group }}»{% endif %}</p>{% endif %}</div></div>
 
+{% if members %}
+<section class="panel">
+  <h2>Уже в эксперименте</h2>
+  <div class="table-wrap">
+    <table>
+      <tr><th>Номер животного</th><th>Пол</th><th>Кол-во</th><th>Группа</th><th>Клетка</th><th></th></tr>
+      {% for a in members %}
+      <tr>
+        <td>{% include "vivarium/_animal_link.html" %}</td>
+        <td>{% include "vivarium/_sex.html" %}</td>
+        <td>{{ a.count }}</td>
+        <td>{{ a.exp_group|default:"–" }}</td>
+        <td>{% if a.cage %}<a href="{{ a.cage.get_absolute_url }}">{{ a.cage }}</a>{% else %}–{% endif %}</td>
+        <td><a href="{% url 'animal_experiment' a.pk %}?experiment={{ experiment.pk }}&amp;new_group=1">Выбрать</a></td>
+      </tr>
+      {% endfor %}
+    </table>
+  </div>
+</section>
+{% endif %}
+
+{% if creating_group %}<h2>Свободные животные</h2>{% endif %}
 <div class="panel form-panel">
   <form method="get">
     {% if experiment %}<input type="hidden" name="experiment" value="{{ experiment.pk }}">{% endif %}
     {% if group %}<input type="hidden" name="group" value="{{ group }}">{% endif %}
+    {% if creating_group %}<input type="hidden" name="new_group" value="1">{% endif %}
     {{ form.non_field_errors }}
     <div class="form-grid pick-grid">
       <p>{{ form.strain.label_tag }} {{ form.strain }}</p>
       <p>{{ form.sex.label_tag }} {{ form.sex }}</p>
-      <p>{{ form.gfp.label_tag }} {{ form.gfp }}</p>
+      {% if not form.trait.is_hidden %}<p>{{ form.trait.label_tag }} {{ form.trait }}{{ form.trait.errors }}</p>{% endif %}
       <p>{{ form.age_from.label_tag }} {{ form.age_from }}{{ form.age_from.errors }}</p>
       <p>{{ form.age_to.label_tag }} {{ form.age_to }}{{ form.age_to.errors }}</p>
       <p>{{ form.need.label_tag }} {{ form.need }}{{ form.need.errors }}</p>
@@ -36,7 +59,7 @@
   <h3><a href="{{ c.cage.get_absolute_url }}">Клетка {{ c.cage }}</a> <span class="muted small">{{ c.cage.get_species_display|lower }} · подходят {{ c.total }}</span></h3>
   <div class="table-wrap">
   <table>
-    <tr><th>Номер</th><th>Пол</th><th>Кол-во</th><th>Возраст</th><th>Линия</th>{% if can_edit %}<th></th>{% endif %}</tr>
+    <tr><th>Номер животного</th><th>Пол</th><th>Кол-во</th><th>Возраст</th><th>Линия</th>{% if can_edit %}<th></th>{% endif %}</tr>
     {% for a in c.animals %}
     <tr>
       <td>{% include "vivarium/_animal_link.html" %} {% include "vivarium/_animal_badges.html" %}</td>
@@ -44,7 +67,7 @@
       <td>{{ a.count }}</td>
       <td>{{ a.age_display }}<div class="muted small">{{ a.birth_date|date:"d.m.Y"|default:"" }}</div></td>
       <td>{{ a.strain }}</td>
-      {% if can_edit %}<td class="actions"><a href="{% url 'animal_experiment' a.pk %}{% if experiment %}?experiment={{ experiment.pk }}{% endif %}{% if group %}&amp;group={{ group|urlencode:"" }}{% endif %}">{% if group %}Добавить в группу{% else %}В эксперимент{% endif %}</a></td>{% endif %}
+      {% if can_edit %}<td class="actions"><a href="{% url 'animal_experiment' a.pk %}{% if experiment %}?experiment={{ experiment.pk }}{% endif %}{% if creating_group %}&amp;new_group=1{% elif group %}&amp;group={{ group|urlencode:"" }}{% endif %}">{% if creating_group %}Выбрать{% elif group %}Добавить в группу{% else %}В эксперимент{% endif %}</a></td>{% endif %}
     </tr>
     {% endfor %}
   </table>

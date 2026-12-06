@@ -1,0 +1,9 @@
+<div class="cage-destination">
+  <label for="{{ existing_cage.id_for_label }}">{{ existing_cage.label }} {% if required %}{% include "vivarium/_required_star.html" %}{% endif %}</label>
+  <p class="muted small" id="cage-destination-hint">Выберите одну клетку из списка или пункт «Создать новую клетку».
+    {% if animal and not allow_mixed_species %}Доступны клетки для {% if animal.species == 'rat' %}крыс{% else %}мышей{% endif %}{% if animal.cage %}, кроме текущей{% endif %}.{% endif %}
+    {% if not animal and not allow_mixed_species %}Список клеток зависит от выбранной линии.{% endif %}
+    {% if not animal or animal.cage %}Для перестановки можно выбрать «Временно без клетки». Программа будет напоминать о размещении.{% endif %}
+  </p>
+  {% include "vivarium/_cage_picker.html" %}
+</div>

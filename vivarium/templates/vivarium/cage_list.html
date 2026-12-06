@@ -25,11 +25,18 @@
   <a class="stat stat-alert" href="{% url 'alert_list' %}"><div class="stat-top">Требуют внимания {% include "vivarium/_icon.html" with name="bell" %}</div><strong>{{ nav_alerts }}</strong></a>
 </div>
 
-{% if top_alerts %}
+{% if top_alerts or without_cage %}
 <section class="urgent-panel" aria-label="Срочные оповещения">
   <div class="urgent-heading"><strong>{% include "vivarium/_icon.html" with name="alert" %} Требуют внимания сейчас</strong><a href="{% url 'alert_list' %}">Все оповещения →</a></div>
   <ul class="alerts">
-    {% for al in top_alerts|slice:":3" %}
+    {% if without_cage %}
+    <li class="alert danger"><span class="cat">Без клетки</span>
+      <div class="alert-content">Нужно разместить животных: {{ without_cage_total }}.
+        <div class="alert-links"><a href="{% url 'alert_list' %}" data-show-without-cage>Показать животных</a></div>
+      </div>
+    </li>
+    {% endif %}
+    {% for al in top_alerts %}
     {% include "vivarium/_alert.html" %}
     {% endfor %}
   </ul>
@@ -37,24 +44,25 @@
 {% endif %}
 
 <div class="cage-toolbar" data-cage-controls hidden>
-  <div class="segmented" role="group" aria-label="Вид животных">
+  <div class="segmented cage-tabs" role="group" aria-label="Раздел списка клеток">
     <button type="button" data-species="all" aria-pressed="true">Все клетки</button>
     <button type="button" data-species="mouse" aria-pressed="false">Мыши</button>
     <button type="button" data-species="rat" aria-pressed="false">Крысы</button>
+    <button type="button" data-species="without-cage" aria-pressed="false" aria-controls="without-cage">Без клетки</button>
   </div>
-  <div class="segmented cage-view-switch" role="group" aria-label="Вид списка клеток">
+  <div class="segmented cage-view-switch" role="group" aria-label="Вид списка клеток" data-caged-only>
     <button type="button" data-layout="cards" aria-pressed="true">{% include "vivarium/_icon.html" with name="grid" %} Карточки</button>
     <button type="button" data-layout="table" aria-pressed="false">{% include "vivarium/_icon.html" with name="list" %} Таблица</button>
   </div>
   <div class="filter-fields">
     <label class="search-field">{% include "vivarium/_icon.html" with name="search" %}<input type="search" id="cage-search" placeholder="Клетка, группа или линия" aria-label="Поиск по клетке, группе, линии или эксперименту"></label>
-    <select id="cage-purpose" aria-label="Фильтр по назначению и состоянию"><option value="all">Все состояния</option><option value="breeding">Для размножения</option><option value="experiment">В эксперименте</option><option value="attention">Требуют внимания</option><option value="highlighted">Выделенные</option><option value="empty">Пустые</option></select>
+    <select id="cage-purpose" aria-label="Фильтр по назначению и состоянию" data-caged-only><option value="all">Все состояния</option><option value="breeding">Для размножения</option><option value="experiment">В эксперименте</option><option value="attention">Требуют внимания</option><option value="highlighted">Выделенные</option><option value="empty">Пустые</option></select>
   </div>
 </div>
-<div class="registry-meta"><span class="muted small" id="cage-results" role="status" aria-live="polite">Всего клеток: {{ total_cages }}</span><div class="legend"><span class="l-danger">Срочно: травма, болезнь, просрочен срок</span><span class="l-warn">Внимание</span><span class="l-breeding">Размножение</span><span class="l-exp">Эксперимент</span><span class="l-hl">Выделено вручную</span></div></div>
+<div class="registry-meta"><span class="muted small" id="cage-results" role="status" aria-live="polite">Всего клеток: {{ total_cages }}</span><div class="legend" data-caged-only><span class="l-danger">Срочно</span><span class="l-warn">Внимание</span><span class="l-breeding">Размножение</span><span class="l-exp">Эксперимент</span><span class="l-hl">Выделено вручную</span></div></div>
 
-<div{% if can_edit %} data-move-area{% endif %}>
-{% if can_edit and total_animals %}<p class="muted small move-hint">{% include "vivarium/_icon.html" with name="grip" %} Перетащите животное за значок в нужную клетку или нажмите значок, чтобы выбрать клетку из списка.</p>{% endif %}
+<div data-caged-only{% if can_edit %} data-move-area{% if allow_mixed_species %} data-allow-mixed-species{% endif %}{% endif %}>
+{% if can_edit and total_cages %}<p class="muted small move-hint">{% include "vivarium/_icon.html" with name="grip" %} Перетащите животное за значок в нужную клетку или нажмите значок, чтобы выбрать клетку из списка.</p>{% endif %}
 {% for s in sections %}
 <section class="species-section" data-species-section="{{ s.species }}" aria-labelledby="heading-{{ s.species }}">
   <div class="section-heading"><h2 id="heading-{{ s.species }}">{{ s.title }} <span class="section-count" data-section-count>{{ s.cages|length }}</span></h2><span class="muted small" data-section-animals>Животных: {{ s.animals }}</span></div>
@@ -83,4 +91,5 @@
 {% endif %}
 </div>
 <div class="empty-state" id="cage-empty" hidden>{% include "vivarium/_icon.html" with name="search" %}<h2>Клетки не найдены</h2><p class="muted">Попробуйте другой запрос или измените фильтры.</p><button class="btn secondary" type="button" id="cage-reset">Сбросить фильтры</button></div>
+{% include "vivarium/_without_cage.html" %}
 {% endblock %}

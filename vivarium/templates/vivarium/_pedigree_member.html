@@ -4,7 +4,7 @@
     <strong>{{ node.a.label }}{% if node.a.count > 1 %} ×{{ node.a.count }}{% endif %}</strong>
   </div>
 {% elif node.a %}
-  <a class="pedigree-member{% if node.a.pk in repeated %} pedigree-repeat{% endif %}" href="{{ node.a.get_absolute_url }}#pedigree">
+  <a class="pedigree-member{% if node.a.pk in repeated %} pedigree-repeat{% endif %}" href="{{ node.a.get_absolute_url }}#pedigree" data-sex="{{ node.a.sex }}">
     {% if node.role %}<span class="pedigree-role">{{ node.role }}</span>{% endif %}
     <strong>{{ node.a.label }}{% if node.a.count > 1 %} ×{{ node.a.count }}{% endif %}</strong>
     {% if node.a.birth_date %}<time datetime="{{ node.a.birth_date|date:'Y-m-d' }}">{{ node.a.birth_date|date:"d.m.Y" }}</time>{% endif %}

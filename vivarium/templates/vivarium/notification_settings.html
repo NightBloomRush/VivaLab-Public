@@ -1,0 +1,51 @@
+{% extends "vivarium/base.html" %}
+{% block title %}Уведомления{% endblock %}
+{% block header_path %}<a href="{% url 'dictionaries' %}">Справочники</a> <span aria-hidden="true">/</span> <span aria-current="page">Уведомления</span>{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'dictionaries' %}">{% include "vivarium/_icon.html" with name="arrow" %} Справочники</a>
+<div class="page-heading"><h1>Уведомления</h1></div>
+<nav class="actions pair-modes" aria-label="Виды уведомлений">
+  {% for key, tab in tabs.items %}
+  <a class="btn small{% if key != selected %} secondary{% endif %}" href="?section={{ key }}"{% if key == selected %} aria-current="page"{% endif %}>{{ tab.title }}</a>
+  {% endfor %}
+</nav>
+<p class="muted">{{ description }} Свои настройки линии имеют приоритет.</p>
+
+{% for section in sections %}
+<h2>{{ section.title }}</h2>
+{% if section.entries %}
+<p class="muted small">Очистите поле и сохраните, чтобы вернуть {% if section.show_species %}значение для вида{% else %}значение по умолчанию{% endif %}.</p>
+<div class="table-wrap">
+  <table>
+    <thead><tr>
+      <th scope="col">Название</th>
+      {% if section.show_species %}<th scope="col">Вид</th>{% endif %}
+      {% for heading in headings %}<th scope="col">{{ heading }}</th>{% endfor %}
+      <th scope="col"><span class="sr-only">Действия</span></th>
+    </tr></thead>
+    <tbody>
+    {% for entry in section.entries %}
+      <tr>
+        <th scope="row">{{ entry.name }}</th>
+        {% if section.show_species %}<td>{{ entry.species }}</td>{% endif %}
+        {% for parameter in entry.fields %}
+        <td class="notification-parameter">
+          <div class="muted small">Действует {{ parameter.effective }}</div>
+          {{ parameter.field }}{{ parameter.field.errors }}
+        </td>
+        {% endfor %}
+        <td>
+          <form method="post" id="notification-{{ entry.form.prefix }}">
+            {% csrf_token %}
+            <input type="hidden" name="target" value="{{ entry.form.prefix }}">
+            <button class="btn small">Сохранить</button>
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}<p class="muted">Линий пока нет.</p>{% endif %}
+{% endfor %}
+{% endblock %}

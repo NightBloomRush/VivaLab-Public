@@ -4,9 +4,6 @@ from django.urls import include, path
 from disksync import firstrun
 from disksync import views as sync_views
 
-admin.site.site_header = "SoftLab – администрирование"
-admin.site.site_title = "SoftLab"
-
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("sync/", include("disksync.urls")),

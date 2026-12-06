@@ -1,16 +1,32 @@
 (() => {
   const count = document.querySelector('[data-move-count]');
   if (count) {
+    const form = count.form;
     const preview = document.querySelector('[data-move-preview]');
-    const confirmation = count.form.elements.namedItem('confirm');
+    const verdicts = document.querySelector('[data-move-verdicts]');
+    const confirmation = form.querySelector('[data-move-confirmation]');
+    const submit = form.querySelector('[data-move-submit]');
+    const submittedCount = count.valueAsNumber;
+    const submitLabel = submit.textContent;
+    const critical = submit.classList.contains('danger');
+    const confirmInput = form.elements.namedItem('confirm');
+    const risk = form.elements.namedItem('confirm_risk');
     const update = () => {
       const left = Number(count.max) - count.valueAsNumber;
       preview.textContent = count.validity.valid
-        ? (left ? `В исходной клетке из этой записи останется ${left}.` : 'Будут перенесены все животные из записи.')
+        ? (left ? `В исходной записи останется ${left}.` : 'Будут перенесены все животные из записи.')
         : '';
     };
     count.addEventListener('input', () => {
-      if (confirmation) confirmation.checked = false;
+      const countChanged = count.valueAsNumber !== submittedCount;
+      if (verdicts) verdicts.hidden = countChanged;
+      if (confirmation) {
+        confirmation.hidden = confirmation.disabled = countChanged;
+        submit.textContent = countChanged ? submit.dataset.moveSubmit : submitLabel;
+        submit.classList.toggle('danger', critical && !countChanged);
+      }
+      if (confirmInput?.type === 'checkbox') confirmInput.checked = false;
+      if (risk) risk.value = '';
       update();
     });
     update();
@@ -20,6 +36,7 @@
   if (!area) return;
 
   const cages = [...area.querySelectorAll('[data-destination]')];
+  const allowMixed = area.hasAttribute('data-allow-mixed-species');
   let moving = null;
   let over = null;
 
@@ -49,10 +66,11 @@
     event.dataTransfer.clearData();
     event.dataTransfer.setData('text/plain', 'VivaLab');
     event.dataTransfer.effectAllowed = 'move';
+    const species = link.dataset.animalSpecies || source.dataset.species;
     for (const cage of cages) {
       cage.classList.toggle(
         'drop-ready',
-        cage.dataset.species === source.dataset.species && cage.dataset.destination !== source.dataset.destination,
+        (allowMixed || cage.dataset.species === species) && cage.dataset.destination !== source.dataset.destination,
       );
     }
     const empty = area.querySelector('[data-empty-cages]');

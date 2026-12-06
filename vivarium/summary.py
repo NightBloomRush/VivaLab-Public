@@ -11,7 +11,6 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
-from .births import litter_strain
 from .models import Animal, Species, Strain
 
 # (значение в адресе, подпись, дней)
@@ -135,16 +134,23 @@ def find_litters(start, today):
     groups = defaultdict(list)
     records = (
         Animal.objects.filter(birth_date__gte=start, birth_date__lte=today)
-        .exclude(mother__isnull=True, father__isnull=True)
-        .select_related("strain", "mother__strain", "father__strain")
+        .select_related("strain").order_by("pk")
     )
+    by_pedigree = defaultdict(set)
     for a in records:
-        groups[(a.mother_id, a.father_id, a.birth_date)].append(a)
+        if a.litter_id:
+            by_pedigree[(a.mother_id, a.father_id, a.birth_date)].add(a.litter_id)
+    for a in records:
+        pedigree = (a.mother_id, a.father_id, a.birth_date)
+        matches = by_pedigree.get(pedigree)
+        key = a.litter_id or pedigree
+        if not a.litter_id and (a.mother_id or a.father_id) and matches and len(matches) == 1:
+            key = next(iter(matches))
+        groups[key].append(a)
     litters = []
     for members in groups.values():
-        first = members[0]
-        strain = litter_strain(first.mother, first.father) if first.mother else first.strain
-        litters.append((strain, sum(a.count for a in members)))
+        if any(a.mother_id or a.father_id for a in members):
+            litters.append((members[0].strain, sum(a.count for a in members)))
     return litters
 
 
